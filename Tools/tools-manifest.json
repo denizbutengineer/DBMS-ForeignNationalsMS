@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "targetPlatform": "windows-x64",
+  "tools": {
+    "PostgreSQL": {
+      "version": "18.7-2",
+      "url": "https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip",
+      "sha256": "74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79",
+      "destination": "Server-Side/PostgreSQL",
+      "requiredFiles": [
+        "bin/postgres.exe",
+        "bin/pg_ctl.exe",
+        "bin/initdb.exe",
+        "bin/psql.exe",
+        "bin/pg_isready.exe"
+      ]
+    },
+    "NodeJS": {
+      "version": "26.13.1",
+      "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip",
+      "sha256": "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7",
+      "destination": "Server-Side/NodeJS",
+      "requiredFiles": [
+        "node.exe",
+        "npm.cmd",
+        "npx.cmd"
+      ]
+    },
+    "VSCode": {
+      "version": "1.148.0",
+      "url": "https://update.code.visualstudio.com/1.148.0/win32-x64-archive/stable",
+      "sha256MetadataUrl": "https://update.code.visualstudio.com/api/versions/1.148.0/win32-x64-archive/stable",
+      "destination": "Development-Client-Side/VSCode",
+      "requiredFiles": [
+        "Code.exe"
+      ]
+    },
+    "DbGate": {
+      "version": "7.3.6",
+      "url": "https://github.com/dbgate/dbgate/releases/download/v7.3.6/dbgate-7.3.6-win_x64.zip",
+      "sha256": "03695b2951622b2b706e0a5e04fb62bf4a0ca502134de6f3575b77d4590dd6dd",
+      "destination": "Development-Client-Side/DbGate",
+      "requiredFiles": [
+        "DbGate.exe"
+      ]
+    }
+  }
+}
