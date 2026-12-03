@@ -1,11 +1,11 @@
-# Portable development tools and bootstrap files
+# Portable development tools
 /DBMS_ToolsPackage/
 /.tool-bootstrap-stage/
 
 # Node.js dependencies
 **/node_modules/
 
-# Build and test outputs
+# Build outputs
 **/dist/
 **/build/
 **/coverage/
@@ -15,11 +15,13 @@
 .env.*
 !.env.example
 
-# Local overrides and logs
+# Local configuration and logs
 *.local
 *.log
 
-# Editor and operating system files
-.vscode/
+# Operating system
 .DS_Store
 Thumbs.db
+
+# Editor settings
+.vscode/
