@@ -1,6 +1,6 @@
-foreign-nationals-system/
-│
-├── client/                         # Frontend
+#foreign-nationals-system/
+#│
+#├── client/                         # Frontend
 │   ├── public/
 │   │
 │   ├── src/
