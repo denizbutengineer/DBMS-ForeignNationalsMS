@@ -1,75 +1,42 @@
 
+# Foreign Nationals Management System
+
+A database-driven web application for managing foreign nationals, travel documents, border entry and exit records, visas, permits, restrictions, and residency information.
+
+## Project Structure
+
+```text
 DBMS-ForeignNationalsMS/
 │
-├── client/                         # FRONTEND
-│   │
+├── client/
 │   ├── public/
-│   │   └── assets/
-│   │
-│   ├── src/
-│   │   ├── assets/
-│   │   │
-│   │   ├── components/
-│   │   │   ├── layout/
-│   │   │   │   ├── Sidebar.jsx
-│   │   │   │   ├── Topbar.jsx
-│   │   │   │   └── AppLayout.jsx
-│   │   │   │
-│   │   │   └── common/
-│   │   │       ├── DataTable.jsx
-│   │   │       ├── Modal.jsx
-│   │   │       ├── SearchBar.jsx
-│   │   │       └── StatusBadge.jsx
-│   │   │
-│   │   ├── pages/
-│   │   │   ├── Dashboard.jsx
-│   │   │   ├── Foreigners.jsx
-│   │   │   ├── TravelDocuments.jsx
-│   │   │   ├── TravelRecords.jsx
-│   │   │   ├── VisasAndPermits.jsx
-│   │   │   ├── Restrictions.jsx
-│   │   │   ├── Residency.jsx
-│   │   │   ├── SystemUsers.jsx
-│   │   │   └── QueryLogs.jsx
-│   │   │
-│   │   ├── services/
-│   │   │   └── api.js
-│   │   │
-│   │   ├── App.jsx
-│   │   ├── App.css
-│   │   ├── index.css
-│   │   └── main.jsx
-│   │
+│   └── src/
+│       ├── assets/
+│       ├── components/
+│       │   ├── layout/
+│       │   └── common/
+│       ├── pages/
+│       ├── services/
+│       ├── App.jsx
+│       ├── App.css
+│       ├── index.css
+│       └── main.jsx
 │   ├── index.html
 │   ├── vite.config.js
 │   ├── package.json
 │   └── package-lock.json
 │
-├── server/                         # BACKEND
-│   │
+├── server/
 │   ├── config/
-│   │   └── database.js
-│   │
 │   ├── routes/
-│   │   ├── foreignerRoutes.js
-│   │   ├── travelDocumentRoutes.js
-│   │   ├── travelRecordRoutes.js
-│   │   ├── permitRoutes.js
-│   │   ├── restrictionRoutes.js
-│   │   ├── residencyRoutes.js
-│   │   ├── userRoutes.js
-│   │   └── queryLogRoutes.js
-│   │
 │   ├── controllers/
 │   ├── services/
 │   ├── repositories/
 │   ├── middleware/
 │   ├── utils/
-│   │   └── queryLogger.js
-│   │
 │   └── index.js
 │
-├── database/                       # DATABASE
+├── database/
 │   ├── schema.sql
 │   ├── seed.sql
 │   ├── triggers.sql
@@ -77,7 +44,7 @@ DBMS-ForeignNationalsMS/
 │   ├── procedures.sql
 │   └── migrations/
 │
-├── docs/                           # DOCUMENTATION
+├── docs/
 │   ├── er-diagram/
 │   ├── relational-schema/
 │   ├── architecture/
@@ -93,3 +60,30 @@ DBMS-ForeignNationalsMS/
 ├── package.json
 ├── package-lock.json
 └── README.md
+```
+
+## Technology Stack
+
+- Frontend: React + Vite
+- Backend: Node.js + Express
+- Database: PostgreSQL
+- Database Hosting: Neon
+- Deployment: Render
+
+## Development Responsibilities
+
+- Frontend and Backend: Web Application Development
+- Database: Database Design and SQL Implementation
+- Documentation and Testing: Collaborative Development
+
+## Project Modules
+
+1. Dashboard
+2. Foreigners Management
+3. Travel Documents
+4. Travel Records
+5. Visas and Permits
+6. Restrictions
+7. Residency
+8. System Users
+9. SQL Query Logs
