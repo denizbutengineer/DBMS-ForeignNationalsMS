@@ -1,7 +1,10 @@
-#foreign-nationals-system/
-#│
-#├── client/                         # Frontend
+
+DBMS-ForeignNationalsMS/
+│
+├── client/                         # FRONTEND
+│   │
 │   ├── public/
+│   │   └── assets/
 │   │
 │   ├── src/
 │   │   ├── assets/
@@ -34,12 +37,16 @@
 │   │   │
 │   │   ├── App.jsx
 │   │   ├── App.css
+│   │   ├── index.css
 │   │   └── main.jsx
 │   │
 │   ├── index.html
-│   └── package.json
+│   ├── vite.config.js
+│   ├── package.json
+│   └── package-lock.json
 │
-├── server/                         # Backend
+├── server/                         # BACKEND
+│   │
 │   ├── config/
 │   │   └── database.js
 │   │
@@ -54,19 +61,15 @@
 │   │   └── queryLogRoutes.js
 │   │
 │   ├── controllers/
-│   │
 │   ├── services/
-│   │
 │   ├── repositories/
-│   │
 │   ├── middleware/
-│   │
 │   ├── utils/
 │   │   └── queryLogger.js
 │   │
 │   └── index.js
 │
-├── database/                       # Database
+├── database/                       # DATABASE
 │   ├── schema.sql
 │   ├── seed.sql
 │   ├── triggers.sql
@@ -74,12 +77,12 @@
 │   ├── procedures.sql
 │   └── migrations/
 │
-├── docs/                           # Documentation
+├── docs/                           # DOCUMENTATION
 │   ├── er-diagram/
 │   ├── relational-schema/
-│   ├── web-application/
-│   │   └── screenshots/
-│   └── architecture/
+│   ├── architecture/
+│   └── web-application/
+│       └── screenshots/
 │
 ├── tests/
 │   ├── api/
