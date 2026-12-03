@@ -6,59 +6,42 @@ A database-driven web application for managing foreign nationals, travel documen
 ## Project Structure
 
 ```text
-DBMS-ForeignNationalsMS/
+WebApplication/
 │
-├── client/
+├── client/                         # React frontend
 │   ├── public/
-│   └── src/
-│       ├── assets/
-│       ├── components/
-│       │   ├── layout/
-│       │   └── common/
-│       ├── pages/
-│       ├── services/
-│       ├── App.jsx
-│       ├── App.css
-│       ├── index.css
-│       └── main.jsx
+│   ├── src/
+│   │   ├── assets/                 
+│   │   ├── components/            
+│   │   ├── pages/                  
+│   │   ├── services/               
+│   │   ├── hooks/
+│   │   ├── styles/
+│   │   ├── App.jsx
+│   │   └── main.jsx
 │   ├── index.html
-│   ├── vite.config.js
 │   ├── package.json
-│   └── package-lock.json
+│   └── vite.config.js
 │
-├── server/
-│   ├── config/
-│   ├── routes/
-│   ├── controllers/
-│   ├── services/
-│   ├── repositories/
-│   ├── middleware/
-│   ├── utils/
-│   └── index.js
+├── server/                         # Express backend
+│   ├── src/
+│   │   ├── config/
+│   │   ├── controllers/           
+│   │   ├── routes/                 
+│   │   ├── middleware/
+│   │   ├── services/               
+│   │   ├── app.js
+│   │   └── server.js
+│   └── package.json
 │
-├── database/
+├── database/                      
 │   ├── schema.sql
-│   ├── seed.sql
-│   ├── triggers.sql
-│   ├── views.sql
-│   ├── procedures.sql
-│   └── migrations/
+│   └── seed.sql
 │
-├── docs/
-│   ├── er-diagram/
-│   ├── relational-schema/
-│   ├── architecture/
-│   └── web-application/
-│       └── screenshots/
+├── docs/                           
 │
-├── tests/
-│   ├── api/
-│   └── database/
-│
-├── .env.example
 ├── .gitignore
-├── package.json
-├── package-lock.json
+├── .env.example
 └── README.md
 ```
 
