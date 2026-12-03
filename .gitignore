@@ -10,3 +10,17 @@
 
 # Optional local overrides
 *.local
+
+
+# Dependencies
+node_modules/
+client/node_modules/
+
+# Build files
+client/dist/
+
+# Logs
+*.log
+
+# Editor settings
+.vscode/
