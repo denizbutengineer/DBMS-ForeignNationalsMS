@@ -20,29 +20,43 @@ DBMS-ForeignNationalsMS/
 |-- Frontend/                  # React application
 |   |-- public/
 |   |-- src/
-|       |-- assets/
-|       |-- components/
-|       |-- pages/
-|       |-- services/
-|       |-- hooks/
-|       |-- utils/
+|   |   |-- assets/
+|   |   |-- components/
+|   |   |   |-- common/
+|   |   |   |-- layout/
+|   |   |-- hooks/
+|   |   |-- pages/
+|   |   |   |-- Dashboard/
+|   |   |   |-- Foreigners/
+|   |   |   |-- QueryLogs/
+|   |   |   |-- Residency/
+|   |   |   |-- Restrictions/
+|   |   |   |-- SystemUsers/
+|   |   |   |-- TravelDocuments/
+|   |   |   |-- TravelRecords/
+|   |   |   |-- VisasPermits/
+|   |   |-- services/
+|   |   |-- utils/
+|   |   |-- App.jsx
+|   |   |-- App.css
+|   |   |-- index.css
+|   |   |-- main.jsx
 |   |-- package.json
 |   |-- package-lock.json
+|   |-- vite.config.js
 |
 |-- Backend/                   # Express API
 |   |-- src/
-|       |-- config/
-|       |-- controllers/
-|       |-- middleware/
-|       |-- routes/
-|       |-- services/
-|       |-- utils/
-|       |-- app.js
-|       |-- server.js
+|   |   |-- config/
+|   |   |-- controllers/
+|   |   |-- middleware/
+|   |   |-- routes/
+|   |   |-- services/
+|   |   |-- utils/
 |   |-- package.json
 |   |-- package-lock.json
 |
-|-- database/
+|-- database/                  # Database development
 |   |-- schema/
 |   |-- migrations/
 |   |-- seeds/
@@ -58,7 +72,6 @@ DBMS-ForeignNationalsMS/
 |   |-- integration/
 |   |-- e2e/
 |
-|-- Tools/
 |-- .gitignore
 |-- README.md
 |-- README-SETUP.md
@@ -84,7 +97,11 @@ DBMS-ForeignNationalsMS/
 
 ## Development Environment
 
+The project provides a portable Windows development environment setup.
+
 Refer to [README-SETUP.md](README-SETUP.md) for portable development tools, installation, configuration, and dependency restoration instructions.
+
+The portable development tools package is maintained separately from the Git repository.
 
 ## Project Status
 
