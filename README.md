@@ -2,25 +2,22 @@
 
 A database-driven web application for managing foreign nationals, travel documents, border entry and exit records, visas, permits, restrictions, and residency information.
 
+## Technology Stack
+
+- Frontend: React + Vite
+- Programming Language: JavaScript
+- Backend: Node.js + Express
+- Database: PostgreSQL
+- Database Driver: node-postgres (pg)
+- Database Hosting: Neon
+- Deployment: Render
+
 ## Repository Structure
 
 ```text
 DBMS-ForeignNationalsMS/
 |
-|-- Backend/                 # Node.js + Express API
-|   |-- src/
-|       |-- config/
-|       |-- controllers/
-|       |-- middleware/
-|       |-- routes/
-|       |-- services/
-|       |-- utils/
-|       |-- app.js
-|       |-- server.js
-|   |-- package.json
-|   |-- package-lock.json
-|
-|-- Frontend/                # React + Vite
+|-- Frontend/                  # React application
 |   |-- public/
 |   |-- src/
 |       |-- assets/
@@ -29,12 +26,21 @@ DBMS-ForeignNationalsMS/
 |       |-- services/
 |       |-- hooks/
 |       |-- utils/
-|       |-- App.jsx
-|       |-- main.jsx
 |   |-- package.json
 |   |-- package-lock.json
 |
-|-- database/                # Database team
+|-- Backend/                   # Express API
+|   |-- src/
+|       |-- config/
+|       |-- controllers/
+|       |-- middleware/
+|       |-- routes/
+|       |-- services/
+|       |-- utils/
+|   |-- package.json
+|   |-- package-lock.json
+|
+|-- database/                  # Database development
 |   |-- schema/
 |   |-- migrations/
 |   |-- seeds/
@@ -56,16 +62,6 @@ DBMS-ForeignNationalsMS/
 |-- README-SETUP.md
 ```
 
-## Technology Stack
-
-- Frontend: React + Vite
-- Programming Language: JavaScript
-- Backend: Node.js + Express
-- Database: PostgreSQL
-- Database Driver: node-postgres (pg)
-- Database Hosting: Neon
-- Deployment: Render
-
 ## Application Modules
 
 1. Dashboard
@@ -80,10 +76,16 @@ DBMS-ForeignNationalsMS/
 
 ## Team Responsibilities
 
-- Frontend and Backend: Web Application Development
-- Database: Database Design and SQL Implementation
+- Web Application Development: Frontend and Backend
+- Database Development: Database Design and SQL Implementation
 - Documentation and Testing: Collaborative Development
 
 ## Development Environment
 
-See README-SETUP.md for portable development tools and setup instructions.
+The repository includes a portable Windows development environment setup.
+
+Refer to [README-SETUP.md](README-SETUP.md) for installation, configuration, and dependency restoration instructions.
+
+## Project Status
+
+The project is currently under development as part of the CME3401 Database Management Systems term project.
