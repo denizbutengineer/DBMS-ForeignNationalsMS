@@ -1,26 +1,27 @@
-# Downloaded portable applications, PostgreSQL data, logs and npm cache
+# Portable development tools
 /DBMS_ToolsPackage/
 /.tool-bootstrap-stage/
 
-# Application dependencies and machine-specific configuration
+# Node.js dependencies
 **/node_modules/
+
+# Build outputs
+**/dist/
+**/build/
+**/coverage/
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
 
-# Optional local overrides
+# Local configuration and logs
 *.local
-
-
-# Dependencies
-node_modules/
-client/node_modules/
-
-# Build files
-client/dist/
-
-# Logs
 *.log
+
+# Operating system
+.DS_Store
+Thumbs.db
 
 # Editor settings
 .vscode/

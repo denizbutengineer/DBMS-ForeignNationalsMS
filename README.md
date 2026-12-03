@@ -1,68 +1,73 @@
-
 # Foreign Nationals Management System
 
 A database-driven web application for managing foreign nationals, travel documents, border entry and exit records, visas, permits, restrictions, and residency information.
 
-## Project Structure
-
-```text
-WebApplication/
-│
-├── client/                         # React frontend
-│   ├── public/
-│   ├── src/
-│   │   ├── assets/                 
-│   │   ├── components/            
-│   │   ├── pages/                  
-│   │   ├── services/               
-│   │   ├── hooks/
-│   │   ├── styles/
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.js
-│
-├── server/                         # Express backend
-│   ├── src/
-│   │   ├── config/
-│   │   ├── controllers/           
-│   │   ├── routes/                 
-│   │   ├── middleware/
-│   │   ├── services/               
-│   │   ├── app.js
-│   │   └── server.js
-│   └── package.json
-│
-├── database/                      
-│   ├── schema.sql
-│   └── seed.sql
-│
-├── docs/                           
-│
-├── .gitignore
-├── .env.example
-└── README.md
-```
-
 ## Technology Stack
 
 - Frontend: React + Vite
+- Programming Language: JavaScript
 - Backend: Node.js + Express
 - Database: PostgreSQL
+- Database Driver: node-postgres (pg)
 - Database Hosting: Neon
 - Deployment: Render
 
-## Development Responsibilities
+## Repository Structure
 
-- Frontend and Backend: Web Application Development
-- Database: Database Design and SQL Implementation
-- Documentation and Testing: Collaborative Development
+```text
+DBMS-ForeignNationalsMS/
+|
+|-- Frontend/                  # React application
+|   |-- public/
+|   |-- src/
+|       |-- assets/
+|       |-- components/
+|       |-- pages/
+|       |-- services/
+|       |-- hooks/
+|       |-- utils/
+|   |-- package.json
+|   |-- package-lock.json
+|
+|-- Backend/                   # Express API
+|   |-- src/
+|       |-- config/
+|       |-- controllers/
+|       |-- middleware/
+|       |-- routes/
+|       |-- services/
+|       |-- utils/
+|       |-- app.js
+|       |-- server.js
+|   |-- package.json
+|   |-- package-lock.json
+|
+|-- database/
+|   |-- schema/
+|   |-- migrations/
+|   |-- seeds/
+|   |-- queries/
+|
+|-- docs/
+|   |-- diagrams/
+|   |-- screenshots/
+|   |-- technical/
+|
+|-- tests/
+|   |-- unit/
+|   |-- integration/
+|   |-- e2e/
+|
+|-- Tools/
+|-- .gitignore
+|-- README.md
+|-- README-SETUP.md
+```
 
-## Project Modules
+## Application Modules
 
 1. Dashboard
-2. Foreigners Management
+2. Foreign Nationals Management
 3. Travel Documents
 4. Travel Records
 5. Visas and Permits
@@ -70,3 +75,17 @@ WebApplication/
 7. Residency
 8. System Users
 9. SQL Query Logs
+
+## Team Responsibilities
+
+- Web Application Development: Frontend and Backend
+- Database Development: Database Design and SQL Implementation
+- Documentation and Testing: Collaborative Development
+
+## Development Environment
+
+Refer to [README-SETUP.md](README-SETUP.md) for portable development tools, installation, configuration, and dependency restoration instructions.
+
+## Project Status
+
+The project is currently under development as part of the CME3401 Database Management Systems term project.
