@@ -124,3 +124,22 @@ CREATE TABLE ENTITY.Permit_Types (
     CONSTRAINT chk_max_allowed_days
         CHECK (Max_Allowed_Days > 0)
 );
+
+-- ============================================
+-- 8. APPOINTMENTS
+-- ============================================
+
+CREATE TABLE ENTITY.Appointments (
+    Appointment_ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    Foreigner_ID BIGINT NOT NULL,
+    Staff_ID BIGINT,
+    Appointment_Date_Time TIMESTAMPTZ NOT NULL,
+    Appointment_Type VARCHAR(100) NOT NULL,
+    Appointment_Status VARCHAR(30) NOT NULL,
+
+    FOREIGN KEY (Foreigner_ID)
+        REFERENCES ENTITY.Foreigners(Foreigner_ID),
+
+    FOREIGN KEY (Staff_ID)
+        REFERENCES APP_INTERNAL.System_Users(Staff_ID)
+);
