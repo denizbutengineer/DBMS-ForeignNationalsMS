@@ -75,7 +75,7 @@ Windows Server (public hosting)
 
 **Remote access is a deployment requirement, not something provided by `npm run dev`.** The Vite development server and a developer's `localhost` address are not public hosting. The production host needs a public IP or hosting provider, DNS/domain configuration, HTTPS certificate, Windows Firewall rules, a continuously running Node.js process, and a secured PostgreSQL connection.
 
-The current Backend startup configuration defaults to `HOST=127.0.0.1`, which is appropriate for local-only development. The production deployment must deliberately configure a safe network binding/reverse-proxy arrangement and serve the React build at the public origin. Do not expose the PostgreSQL port or the raw development server to the public internet. Keep database access restricted to the application server or private network.
+The Backend defaults to `HOST=127.0.0.1`, which is appropriate for local-only development. In production, after building `Frontend/dist`, Express serves the React static build from the same origin as `/api`. Put a Windows reverse proxy (for example IIS with URL Rewrite/ARR) in front of Node.js to terminate HTTPS and forward traffic to the local Express listener. Do not expose the PostgreSQL port or the raw development server to the public internet. Keep database access restricted to the application server or private network.
 
 A Windows Server deployment plan must be tested on the actual hosting environment before the application is described as publicly available. The current repository does not, by itself, provision a domain, public IP, TLS certificate, Windows Server, or hosted PostgreSQL instance.
 
@@ -112,6 +112,7 @@ DBMS-ForeignNationalsMS/
 │   └── vite.config.js
 ├── database/                    # Database team's SQL/schema files
 ├── docs/
+│   └── WEB-APPLICATION-DATA-ACCESS.md
 ├── tests/
 │   └── unit/
 ├── Tools/                       # Windows portable development scripts
@@ -268,33 +269,26 @@ Confirm the exact route behavior and parameters in `Backend/src/routes/` before 
 
 ## Tests and quality checks
 
-Run the unit tests from the repository root:
+Run the Backend unit tests using Node.js built-in test runner (no test framework dependency is required):
 
 ```powershell
-$nodePath = Join-Path (Get-Location) "DBMS_ToolsPackage\Server-Side\NodeJS"
-$nodeExe = Join-Path $nodePath "node.exe"
-
-& $nodeExe --test `
-  .\tests\unit\auth-utils.test.js `
-  .\tests\unit\foreigners-validation.test.js `
-  .\tests\unit\operational-validation.test.js
+npm.cmd --prefix Backend test
 ```
 
 Run Frontend lint and production build:
 
 ```powershell
-$nodePath = Join-Path (Get-Location) "DBMS_ToolsPackage\Server-Side\NodeJS"
-$npmCmd = Join-Path $nodePath "npm.cmd"
-
-& $npmCmd --prefix Frontend run lint
-& $npmCmd --prefix Frontend run build
+npm.cmd --prefix Frontend run lint
+npm.cmd --prefix Frontend run build
 ```
 
-A successful build and unit-test run do not, by themselves, prove that all database-backed workflows work. Full integration testing requires the actual PostgreSQL database, compatible schema, provisioned test accounts, and test data.
+The unit tests cover password hashing/session utilities, foreigner input validation, and operational-record validation. They do not replace database integration tests. Full workflow verification requires the actual PostgreSQL database, the database team's confirmed access contract, compatible schema, provisioned test accounts, and test data.
 
 ## Database ownership and compatibility
 
 The `database/` directory belongs to the database workstream. The Web Application is intended to consume the existing PostgreSQL schema. Do not modify SQL files, create replacement tables, or rename database objects as part of Frontend/Backend work without explicit agreement from the database team.
+
+The final database-access API protocol has not yet been confirmed by the database workstream. The current backend services use the existing `pg` pool interface; the exact integration handoff and information required from the database team are documented in [`docs/WEB-APPLICATION-DATA-ACCESS.md`](docs/WEB-APPLICATION-DATA-ACCESS.md). Do not assume a separate HTTP database API or invent its endpoints before its contract is provided.
 
 Before end-to-end verification, confirm the deployed database's schemas, tables, columns, keys, relations, and required fields against the backend services. Use authorized test data and protect personal information.
 
@@ -308,7 +302,7 @@ The intended final deployment is a Windows Server host reachable over the intern
 4. Deploy the repository's application source to the server and install production dependencies with `npm ci --omit=dev` in `Backend`.
 5. Build the React frontend with `npm ci` and `npm run build` in `Frontend`.
 6. Configure production `Backend/.env` on the server with a strong unique `SESSION_SECRET` and the private PostgreSQL connection details.
-7. Configure the production web entry point so the same public HTTPS origin serves the React build and forwards `/api/*` to the Express application. This requires a production static-file/reverse-proxy configuration; Vite's development server is not used in production.
+7. Set `NODE_ENV=production`; Express serves the built React files from `Frontend/dist` and handles `/api/*` on the same origin. Configure IIS with URL Rewrite/ARR (or an approved Windows reverse proxy) to terminate HTTPS and forward requests to the local Express listener. Vite's development server is not used in production.
 8. Run the Node.js backend continuously under a Windows service/process supervisor and configure automatic restart after server reboot.
 9. Install and renew a valid TLS certificate for the domain. Redirect HTTP to HTTPS.
 10. Configure Windows Firewall to allow only the required public web traffic. Keep PostgreSQL and the internal Express port inaccessible from the public internet.
@@ -331,4 +325,4 @@ The Windows portable-tool setup is documented separately in [`README-SETUP.md`](
 
 ## Project status
 
-The repository contains the React frontend, Express API modules, PostgreSQL access layer, authentication/session utilities, validation and audit helpers, and unit tests. Local unit tests and frontend build have been run during development. Lint warnings have been observed and should be resolved before final delivery. Full end-to-end verification and public availability remain dependent on the actual PostgreSQL integration and the Windows Server deployment steps above.
+The repository contains the React frontend, Express API modules, PostgreSQL access layer, authentication/session utilities, validation and audit helpers, and unit tests. The latest Web Application consolidation adds the Dashboard, operational record workspaces and SQL Query Logs to the active source trees. Run the frontend build/lint and backend test suite after applying each update; database-backed end-to-end verification and public availability remain dependent on the database team's confirmed access contract and the Windows Server deployment steps above.
