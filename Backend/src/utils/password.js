@@ -6,8 +6,8 @@ const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
 const KEY_LENGTH = 64
 
 async function hashPassword(password) {
-  if (typeof password !== 'string' || password.length < 12) {
-    const error = new Error('Password must contain at least 12 characters.')
+  if (typeof password !== 'string' || password.length < 12 || password.length > 256) {
+    const error = new Error('Password must contain between 12 and 256 characters.')
     error.status = 400
     throw error
   }
@@ -27,7 +27,7 @@ async function hashPassword(password) {
 }
 
 async function verifyPassword(password, encodedHash) {
-  if (typeof password !== 'string' || typeof encodedHash !== 'string') return false
+  if (typeof password !== 'string' || password.length > 256 || typeof encodedHash !== 'string') return false
 
   const parts = encodedHash.split('$')
   if (parts.length !== 7 || parts[0] !== 'scrypt' || parts[1] !== 'v1') return false

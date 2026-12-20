@@ -4,6 +4,7 @@ const {
   readCookie,
 } = require('../utils/session')
 const { findPublicUserById } = require('../services/systemUsers.service')
+const { runWithAuditUser } = require('../utils/auditContext')
 
 async function requireAuthentication(req, res, next) {
   try {
@@ -26,7 +27,7 @@ async function requireAuthentication(req, res, next) {
     }
 
     req.user = user
-    return next()
+    return runWithAuditUser(user.staffId, next)
   } catch (error) {
     return next(error)
   }

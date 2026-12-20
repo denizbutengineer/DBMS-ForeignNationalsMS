@@ -9,7 +9,16 @@ function validationError(message) {
   return error
 }
 
-function validateUserFields(body, includePassword = false) {
+function validateUserFields(body = {}, includePassword = false) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw validationError('A JSON object is required.')
+  }
+  const allowedFields = includePassword
+    ? new Set(['firstName', 'lastName', 'department', 'role', 'password'])
+    : new Set(['firstName', 'lastName', 'department', 'role'])
+  const unknownFields = Object.keys(body).filter((field) => !allowedFields.has(field))
+  if (unknownFields.length) throw validationError(`Unsupported fields: ${unknownFields.join(', ')}.`)
+
   const firstName = String(body.firstName ?? '').trim()
   const lastName = String(body.lastName ?? '').trim()
   const department = String(body.department ?? '').trim()
@@ -25,6 +34,15 @@ function validateUserFields(body, includePassword = false) {
   return fields
 }
 
+
+function mapConflict(error) {
+  if (error.code === '23505') {
+    error.status = 409
+    error.message = 'A staff account with the same unique value already exists.'
+  }
+  return error
+}
+
 function parseStaffId(value) {
   const id = String(value ?? '')
   if (!/^\d+$/.test(id) || id === '0') throw validationError('A valid Staff ID is required.')
@@ -33,7 +51,7 @@ function parseStaffId(value) {
 
 async function list(req, res, next) {
   try {
-    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1)
+    const page = Math.min(100000, Math.max(1, Number.parseInt(req.query.page, 10) || 1))
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10))
     const role = String(req.query.role || '').trim()
     if (role && !ALLOWED_ROLES.includes(role)) throw validationError('Invalid role filter.')
@@ -58,7 +76,7 @@ async function create(req, res, next) {
     const user = await systemUsersService.createSystemUser({ ...fields, passwordHash })
     return res.status(201).json({ user })
   } catch (error) {
-    return next(error)
+    return next(mapConflict(error))
   }
 }
 
@@ -66,6 +84,9 @@ async function update(req, res, next) {
   try {
     const staffId = parseStaffId(req.params.staffId)
     const fields = validateUserFields(req.body, false)
+    if (staffId === String(req.user.staffId) && fields.role !== req.user.role) {
+      throw validationError('You cannot change your own system role.')
+    }
 
     if (fields.role !== 'Admin') {
       const targetUser = await systemUsersService.findPublicUserById(staffId)
@@ -81,7 +102,7 @@ async function update(req, res, next) {
     if (!user) return res.status(404).json({ error: 'NOT_FOUND', message: 'System user not found.' })
     return res.json({ user })
   } catch (error) {
-    return next(error)
+    return next(mapConflict(error))
   }
 }
 

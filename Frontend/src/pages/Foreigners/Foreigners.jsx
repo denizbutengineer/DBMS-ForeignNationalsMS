@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   ChevronLeft,
@@ -164,7 +164,7 @@ export default function Foreigners({ currentUser, onSignIn }) {
   const [nationality, setNationality] = useState('')
   const [gender, setGender] = useState('')
   const [isPresent, setIsPresent] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -175,34 +175,38 @@ export default function Foreigners({ currentUser, onSignIn }) {
   const canAccess = Boolean(currentUser)
   const filters = useMemo(() => ({ search, nationality, gender, isPresent, page: pagination.page, limit: pagination.limit }), [search, nationality, gender, isPresent, pagination.page, pagination.limit])
 
-  const loadForeigners = useCallback(async () => {
-    if (!canAccess) return
-    setLoading(true)
-    setError('')
-    try {
-      const result = await getForeigners(filters)
-      setItems(result.items || [])
-      setFields(result.fields || {})
-      setRequiredFields(result.requiredFields || [])
-      setPagination((current) => ({ ...current, ...(result.pagination || {}) }))
-    } catch (loadError) {
-      setError(loadError.message || 'Foreign nationals could not be loaded.')
-    } finally {
-      setLoading(false)
-    }
-  }, [canAccess, filters])
-
   useEffect(() => {
-    loadForeigners()
-  }, [loadForeigners, reloadKey])
+    if (!canAccess) return undefined
+
+    let active = true
+    getForeigners(filters)
+      .then((result) => {
+        if (!active) return
+        setError('')
+        setItems(result.items || [])
+        setFields(result.fields || {})
+        setRequiredFields(result.requiredFields || [])
+        setPagination((current) => ({ ...current, ...(result.pagination || {}) }))
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message || 'Foreign nationals could not be loaded.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => { active = false }
+  }, [canAccess, filters, reloadKey])
 
   function applySearch(event) {
     event.preventDefault()
+    setLoading(true)
     setPagination((current) => ({ ...current, page: 1 }))
     setSearch(searchInput.trim())
   }
 
   function changeFilter(setter, value) {
+    setLoading(true)
     setter(value)
     setPagination((current) => ({ ...current, page: 1 }))
   }
@@ -219,6 +223,7 @@ export default function Foreigners({ currentUser, onSignIn }) {
         setNotice('Foreign national registered successfully.')
       }
       setDialogValue(null)
+      setLoading(true)
       setReloadKey((value) => value + 1)
     } catch (saveError) {
       setDialogError(saveError.message || 'The record could not be saved.')
@@ -247,7 +252,7 @@ export default function Foreigners({ currentUser, onSignIn }) {
           <button type="submit">Search</button>
         </form>
         <div className="fnms-foreigners-actions">
-          <button className="fnms-button fnms-button-secondary" type="button" onClick={() => setReloadKey((value) => value + 1)} disabled={loading}>
+          <button className="fnms-button fnms-button-secondary" type="button" onClick={() => { setLoading(true); setReloadKey((value) => value + 1) }} disabled={loading}>
             <RefreshCw size={15} /> Refresh
           </button>
           <button className="fnms-button fnms-button-primary" type="button" onClick={() => { setDialogError(''); setDialogValue({}) }}>

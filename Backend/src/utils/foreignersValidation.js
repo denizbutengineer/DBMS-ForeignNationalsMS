@@ -85,11 +85,12 @@ function validateForeignerPayload(body, { partial = false } = {}) {
   const unknown = Object.keys(body).filter((key) => !EDITABLE_FIELDS.includes(key))
   if (unknown.length) throw badRequest(`Unsupported fields: ${unknown.join(', ')}.`)
 
+  if (partial && Object.keys(payload).length === 0) throw badRequest('At least one editable field must be provided.')
   return payload
 }
 
 function parseListOptions(query = {}) {
-  const page = Math.max(1, Number.parseInt(query.page, 10) || 1)
+  const page = Math.min(100000, Math.max(1, Number.parseInt(query.page, 10) || 1))
   const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 10))
   const search = String(query.search || '').trim().slice(0, 100)
   const nationality = String(query.nationality || '').trim().slice(0, 100)

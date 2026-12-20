@@ -22,7 +22,8 @@ export async function apiRequest(path, options = {}) {
       headers,
       credentials: options.credentials || 'include',
     })
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw error
     throw new Error(
       'Backend API is unreachable. Check whether the Express server is running.'
     )

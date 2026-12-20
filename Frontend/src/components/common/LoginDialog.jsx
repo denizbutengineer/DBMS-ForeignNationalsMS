@@ -59,6 +59,7 @@ export default function LoginDialog({ open, onClose, onSuccess }) {
             <span>Password</span>
             <input
               type="password"
+              maxLength={256}
               autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}

@@ -39,6 +39,14 @@ function validateOperationalPayload(resourceKey, payload, { partial = false } = 
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw badRequest('A JSON object is required.')
 
   const allowed = new Set(definition.allowed)
+  const immutableOnUpdate = {
+    restrictions: ['restrictionDecisionNo'],
+    residency: ['foreignerId', 'validFrom'],
+  }
+  if (partial) {
+    const immutable = (immutableOnUpdate[resourceKey] || []).filter((field) => Object.prototype.hasOwnProperty.call(payload, field))
+    if (immutable.length) throw badRequest(`These record identifiers cannot be changed: ${immutable.join(', ')}.`)
+  }
   const unknown = Object.keys(payload).filter((field) => !allowed.has(field))
   if (unknown.length) throw badRequest(`Unsupported fields: ${unknown.join(', ')}.`)
 
@@ -84,6 +92,21 @@ function validateOperationalPayload(resourceKey, payload, { partial = false } = 
     }
   }
   if (!Object.keys(result).length) throw badRequest('At least one field must be provided.')
+
+  const dateRanges = {
+    documents: ['issuedDate', 'expirationDate'],
+    travel: ['entryDateTime', 'exitDateTime'],
+    permits: ['validFrom', 'validUntil'],
+    restrictions: ['imposedDate', 'expiryDate'],
+    residency: ['validFrom', 'residencyValidUntil'],
+  }
+  const [startField, endField] = dateRanges[resourceKey] || []
+  const startValue = result[startField]
+  const endValue = result[endField]
+  if (startValue && endValue && Date.parse(endValue) < Date.parse(startValue)) {
+    throw badRequest(`${endField} cannot be earlier than ${startField}.`)
+  }
+
   return result
 }
 

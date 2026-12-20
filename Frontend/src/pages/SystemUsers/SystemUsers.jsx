@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   ChevronLeft,
@@ -95,6 +95,7 @@ function UserFormDialog({ mode, initialUser, onClose, onSave, saving, error }) {
                 value={form.password}
                 onChange={updateField}
                 minLength={12}
+                maxLength={256}
                 autoComplete="new-password"
                 placeholder="At least 12 characters"
                 required
@@ -142,7 +143,7 @@ function PasswordDialog({ user, onClose, onSave, saving, error }) {
         <form className="fnms-form" onSubmit={submit}>
           <label className="fnms-field">
             <span>New password</span>
-            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} autoComplete="new-password" required />
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} maxLength={256} autoComplete="new-password" required />
           </label>
           <label className="fnms-field">
             <span>Confirm new password</span>
@@ -168,36 +169,41 @@ export default function SystemUsers({ currentUser, onSignIn }) {
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [role, setRole] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [pageError, setPageError] = useState('')
   const [notice, setNotice] = useState('')
   const [dialog, setDialog] = useState(null)
   const [saving, setSaving] = useState(false)
   const [dialogError, setDialogError] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
     return () => window.clearTimeout(timer)
   }, [searchInput])
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true)
-    setPageError('')
-    try {
-      const result = await getSystemUsers({ search, role, page: pagination.page, limit: pagination.limit })
-      setUsers(result.items || [])
-      setPagination(result.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 })
-    } catch (error) {
-      setPageError(error.message || 'Unable to load system users.')
-      setUsers([])
-    } finally {
-      setLoading(false)
-    }
-  }, [search, role, pagination.page, pagination.limit])
-
   useEffect(() => {
-    if (currentUser?.role === 'Admin') loadUsers()
-  }, [currentUser, loadUsers])
+    if (currentUser?.role !== 'Admin') return undefined
+
+    let active = true
+    getSystemUsers({ search, role, page: pagination.page, limit: pagination.limit })
+      .then((result) => {
+        if (!active) return
+        setPageError('')
+        setUsers(result.items || [])
+        setPagination(result.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 })
+      })
+      .catch((error) => {
+        if (!active) return
+        setPageError(error.message || 'Unable to load system users.')
+        setUsers([])
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => { active = false }
+  }, [currentUser?.role, search, role, pagination.page, pagination.limit, refreshKey])
 
   const roleCounts = useMemo(() => users.reduce((counts, user) => {
     counts[user.role] = (counts[user.role] || 0) + 1
@@ -217,7 +223,8 @@ export default function SystemUsers({ currentUser, onSignIn }) {
       }
       setDialog(null)
       setPagination((current) => ({ ...current, page: 1 }))
-      await loadUsers()
+      setLoading(true)
+      setRefreshKey((value) => value + 1)
     } catch (error) {
       setDialogError(error.message || 'Unable to save the system user.')
     } finally {
@@ -298,24 +305,26 @@ export default function SystemUsers({ currentUser, onSignIn }) {
           <label className="fnms-search-box">
             <Search size={17} />
             <input value={searchInput} onChange={(event) => {
+              setLoading(true)
               setSearchInput(event.target.value)
               setPagination((current) => ({ ...current, page: 1 }))
             }} placeholder="Search by name, department or Staff ID" aria-label="Search system users" />
           </label>
           <select className="fnms-role-filter" value={role} onChange={(event) => {
+            setLoading(true)
             setRole(event.target.value)
             setPagination((current) => ({ ...current, page: 1 }))
           }} aria-label="Filter by role">
             <option value="">All roles</option>
             {ROLES.map((item) => <option value={item} key={item}>{item}</option>)}
           </select>
-          <button className="fnms-icon-button fnms-refresh-button" type="button" onClick={loadUsers} disabled={loading} aria-label="Refresh system users">
+          <button className="fnms-icon-button fnms-refresh-button" type="button" onClick={() => { setLoading(true); setRefreshKey((value) => value + 1) }} disabled={loading} aria-label="Refresh system users">
             {loading ? <LoaderCircle size={17} className="fnms-spin" /> : <RefreshCw size={17} />}
           </button>
         </div>
 
         {notice && <div className="fnms-alert fnms-alert-success">{notice}<button type="button" onClick={() => setNotice('')} aria-label="Dismiss notification"><X size={14} /></button></div>}
-        {pageError && <div className="fnms-alert fnms-alert-error"><AlertCircle size={16} /> <span>{pageError}</span><button type="button" onClick={loadUsers}>Retry</button></div>}
+        {pageError && <div className="fnms-alert fnms-alert-error"><AlertCircle size={16} /> <span>{pageError}</span><button type="button" onClick={() => { setLoading(true); setRefreshKey((value) => value + 1) }}>Retry</button></div>}
 
         <div className="fnms-table-scroll">
           <table className="fnms-users-table">
@@ -369,9 +378,9 @@ export default function SystemUsers({ currentUser, onSignIn }) {
         <div className="fnms-pagination">
           <span>Showing {users.length ? (pagination.page - 1) * pagination.limit + 1 : 0}–{(pagination.page - 1) * pagination.limit + users.length} of {pagination.total}</span>
           <div>
-            <button className="fnms-icon-button" type="button" disabled={pagination.page <= 1 || loading} onClick={() => setPagination((current) => ({ ...current, page: current.page - 1 }))} aria-label="Previous page"><ChevronLeft size={17} /></button>
+            <button className="fnms-icon-button" type="button" disabled={pagination.page <= 1 || loading} onClick={() => { setLoading(true); setPagination((current) => ({ ...current, page: current.page - 1 })) }} aria-label="Previous page"><ChevronLeft size={17} /></button>
             <strong>{pagination.page} / {pagination.totalPages}</strong>
-            <button className="fnms-icon-button" type="button" disabled={pagination.page >= pagination.totalPages || loading} onClick={() => setPagination((current) => ({ ...current, page: current.page + 1 }))} aria-label="Next page"><ChevronRight size={17} /></button>
+            <button className="fnms-icon-button" type="button" disabled={pagination.page >= pagination.totalPages || loading} onClick={() => { setLoading(true); setPagination((current) => ({ ...current, page: current.page + 1 })) }} aria-label="Next page"><ChevronRight size={17} /></button>
           </div>
         </div>
       </div>

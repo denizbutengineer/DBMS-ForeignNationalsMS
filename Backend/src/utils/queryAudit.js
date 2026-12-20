@@ -20,7 +20,9 @@ async function auditResult(context, sqlText) {
 }
 
 function wrapQuery(originalQuery) {
-  return function auditedQuery(...args) {
+  if (originalQuery.__fnmsAuditWrapped) return originalQuery
+
+  const auditedQuery = function (...args) {
     const callbackStyle = typeof args[args.length - 1] === 'function'
     const context = getAuditContext()
     const sqlText = getSqlText(args)
@@ -29,10 +31,12 @@ function wrapQuery(originalQuery) {
       return result
     }
     return result.then(
-      async (queryResult) => { await auditResult(context, sqlText); return queryResult },
-      async (error) => { await auditResult(context, sqlText); throw error },
+      (queryResult) => { void auditResult(context, sqlText); return queryResult },
+      (error) => { void auditResult(context, sqlText); throw error },
     )
   }
+  Object.defineProperty(auditedQuery, '__fnmsAuditWrapped', { value: true })
+  return auditedQuery
 }
 
 function installQueryAudit(pool) {
@@ -44,7 +48,10 @@ function installQueryAudit(pool) {
     const callbackStyle = typeof args[0] === 'function'
     if (callbackStyle) return originalConnect(...args)
     return originalConnect().then((client) => {
-      client.query = wrapQuery(client.query.bind(client))
+      if (!client.__fnmsAuditInstalled) {
+        client.query = wrapQuery(client.query.bind(client))
+        Object.defineProperty(client, '__fnmsAuditInstalled', { value: true })
+      }
       return client
     })
   }
