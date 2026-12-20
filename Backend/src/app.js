@@ -5,6 +5,8 @@ const { errorHandler } = require('./middleware/error.middleware')
 const app = express()
 
 app.disable('x-powered-by')
+// The production reverse proxy (Nginx) runs on the same host.
+app.set('trust proxy', 'loopback')
 app.use(express.json({ limit: '1mb' }))
 app.use('/api', apiRoutes)
 

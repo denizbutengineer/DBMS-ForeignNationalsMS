@@ -1,5 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
+import SystemUsers from './pages/SystemUsers/SystemUsers'
+import Foreigners from './pages/Foreigners/Foreigners'
+import LoginDialog from './components/common/LoginDialog'
+import { getCurrentUser, signOut } from './services/authService'
 
 const navigation = [
   {
@@ -290,6 +294,22 @@ function ModulePlaceholder({ page, onNavigate }) {
 
 function App() {
   const [activePage, setActivePage] = useState('dashboard')
+  const [currentUser, setCurrentUser] = useState(null)
+  const [loginOpen, setLoginOpen] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    getCurrentUser()
+      .then((result) => { if (!cancelled) setCurrentUser(result.user) })
+      .catch(() => { if (!cancelled) setCurrentUser(null) })
+    return () => { cancelled = true }
+  }, [])
+
+  async function handleSignOut() {
+    try { await signOut() } catch { /* Clear local UI state even if the API is unavailable. */ }
+    setCurrentUser(null)
+    setActivePage('dashboard')
+  }
   const page = pageInformation[activePage]
   const currentDate = new Intl.DateTimeFormat('en-GB', {
     day: '2-digit', month: 'long', year: 'numeric',
@@ -305,7 +325,14 @@ function App() {
           <div className="topbar-right">
             <div className="date-display"><Icon name="clock" size={16} /><span>{currentDate}</span></div>
             <div className="preview-badge"><span className="preview-dot" /> UI Preview</div>
-            <div className="user-avatar" aria-label="Project workspace">FN</div>
+            {currentUser ? (
+              <>
+                <span className="auth-user-label">{currentUser.firstName} {currentUser.lastName}</span>
+                <button className="auth-action" type="button" onClick={handleSignOut}>Sign out</button>
+              </>
+            ) : (
+              <button className="auth-action" type="button" onClick={() => setLoginOpen(true)}>Sign in</button>
+            )}
           </div>
         </header>
 
@@ -325,7 +352,11 @@ function App() {
 
           {activePage === 'dashboard'
             ? <Dashboard onNavigate={setActivePage} />
-            : <ModulePlaceholder page={{ ...page, id: activePage, icon: navigation.flatMap((group) => group.items).find((item) => item.id === activePage)?.icon }} onNavigate={setActivePage} />}
+            : activePage === 'staff'
+              ? <SystemUsers currentUser={currentUser} onSignIn={() => setLoginOpen(true)} />
+              : activePage === 'foreigners'
+                ? <Foreigners currentUser={currentUser} onSignIn={() => setLoginOpen(true)} />
+                : <ModulePlaceholder page={{ ...page, id: activePage, icon: navigation.flatMap((group) => group.items).find((item) => item.id === activePage)?.icon }} onNavigate={setActivePage} />}
 
           <footer className="page-footer">
             <span>Foreign Nationals Management System</span>
@@ -333,6 +364,11 @@ function App() {
           </footer>
         </div>
       </main>
+      <LoginDialog
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onSuccess={(user) => { setCurrentUser(user); setLoginOpen(false) }}
+      />
     </div>
   )
 }
