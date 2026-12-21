@@ -125,8 +125,19 @@ CREATE TABLE ENTITY.Permit_Types (
         CHECK (Max_Allowed_Days > 0)
 );
 
+
 -- ============================================
--- 8. APPOINTMENTS
+-- 8. OFFICES
+-- ============================================
+CREATE TABLE ENTITY.Offices (
+    Office_ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    Office_Name VARCHAR(100)    NOT NULL,
+    Province VARCHAR(100)       NOT NULL,
+    Address VARCHAR(100)        NOT NULL
+);
+
+-- ============================================
+-- 9. APPOINTMENTS
 -- ============================================
 
 CREATE TABLE ENTITY.Appointments (
@@ -134,6 +145,7 @@ CREATE TABLE ENTITY.Appointments (
     Foreigner_ID BIGINT NOT NULL,
     Staff_ID BIGINT,
     Appointment_Date_Time TIMESTAMPTZ NOT NULL,
+    Office_ID BIGINT NOT NULL,
     Appointment_Type VARCHAR(100) NOT NULL,
     Appointment_Status VARCHAR(30) NOT NULL,
 
@@ -141,5 +153,12 @@ CREATE TABLE ENTITY.Appointments (
         REFERENCES ENTITY.Foreigners(Foreigner_ID),
 
     FOREIGN KEY (Staff_ID)
-        REFERENCES APP_INTERNAL.System_Users(Staff_ID)
+        REFERENCES APP_INTERNAL.System_Users(Staff_ID),
+
+    FOREIGN KEY (Office_ID)
+        REFERENCES ENTITY.Offices(Office_ID)
+        ON UPDATE CASCADE
+    
 );
+
+

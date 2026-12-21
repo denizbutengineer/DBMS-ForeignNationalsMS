@@ -1,0 +1,8 @@
+Curated test cases for 2026-12-20; fields are label / Foreigner_ID / object_ID
+document_expires_today: Foreigner_ID=8, Related_ID=9
+document_expired_yesterday: Foreigner_ID=12, Related_ID=14
+document_cancelled_tomorrow: Foreigner_ID=15, Related_ID=17
+permit_ends_today: Foreigner_ID=1, Related_ID=1
+permit_starts_today: Foreigner_ID=1, Related_ID=2
+restriction_expires_today: Foreigner_ID=12, Related_ID=500002
+restriction_indefinite: Foreigner_ID=17, Related_ID=500003
