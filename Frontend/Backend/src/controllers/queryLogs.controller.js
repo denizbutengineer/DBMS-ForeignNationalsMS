@@ -1,0 +1,25 @@
+const { listQueryLogs } = require('../services/queryLogs.service')
+
+async function list(req, res, next) {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1)
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20))
+    const staffId = String(req.query.staffId || '').trim()
+    if (staffId && !/^\d+$/.test(staffId)) {
+      const error = new Error('Staff ID must be numeric.')
+      error.status = 400
+      throw error
+    }
+    const result = await listQueryLogs({
+      page,
+      limit,
+      staffId,
+      search: String(req.query.search || '').trim().slice(0, 200),
+      dateFrom: String(req.query.dateFrom || '').trim(),
+      dateTo: String(req.query.dateTo || '').trim(),
+    })
+    return res.json(result)
+  } catch (error) { return next(error) }
+}
+
+module.exports = { list }
