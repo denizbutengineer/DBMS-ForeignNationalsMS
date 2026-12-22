@@ -33,3 +33,18 @@ export function updateResource(resource, id, payload, secondaryId) {
 export function getPermitTypes() {
   return apiRequest('/permit-types')
 }
+
+
+export function registerBorderEntry(payload) {
+  return apiRequest('/border/entry', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function registerBorderExit(payload) {
+  return apiRequest('/border/exit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
