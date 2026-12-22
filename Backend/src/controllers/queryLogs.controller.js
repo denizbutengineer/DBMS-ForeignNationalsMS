@@ -1,4 +1,4 @@
-const { listQueryLogs } = require('../services/queryLogs.service')
+const { listQueryLogs, GROUP_WINDOWS } = require('../services/queryLogs.service')
 
 async function list(req, res, next) {
   try {
@@ -29,7 +29,15 @@ async function list(req, res, next) {
       throw error
     }
 
+    const window = String(req.query.window || 'minute').trim()
+    if (!GROUP_WINDOWS.includes(window)) {
+      const error = new Error(`Window must be one of: ${GROUP_WINDOWS.join(', ')}.`)
+      error.status = 400
+      throw error
+    }
+
     const result = await listQueryLogs({
+      window,
       page,
       limit,
       staffId,

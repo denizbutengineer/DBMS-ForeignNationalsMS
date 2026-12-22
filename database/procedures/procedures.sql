@@ -5,83 +5,6 @@
 
 
 -- ===============================
--- B.1 - UPDATE OFFICE ADDRESS
--- ===============================
-CREATE OR REPLACE PROCEDURE API_INTERNAL.Update_Office_Address(
-    IN p_Office_ID BIGINT,
-    IN p_New_Address VARCHAR(100)
-)
-LANGUAGE SQL
-AS $$
-    UPDATE ENTITY.Offices
-    SET Address = p_New_Address
-    WHERE Office_ID = p_Office_ID;
-$$;
-
-
-
--- ===============================
--- B.2 - ASSIGN APPOINTMENT STAFF
--- ===============================
-CREATE OR REPLACE PROCEDURE API_INTERNAL.Assign_Appointment_Staff(
-    IN p_Appointment_ID BIGINT,
-    IN p_Staff_ID BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    IF p_Staff_ID IS NULL THEN
-        RAISE EXCEPTION 'Staff_ID cannot be NULL when assigning staff';
-    END IF;
-
-    -- FK on Appointments.Staff_ID verifies that this staff user exists.
-    UPDATE ENTITY.Appointments
-    SET Staff_ID = p_Staff_ID
-    WHERE Appointment_ID = p_Appointment_ID;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Appointment_ID % not found', p_Appointment_ID;
-    END IF;
-END;
-$$;
-
-
--- ===============================
--- B.3 - CREATE APPOINTMENT
--- ===============================
-CREATE OR REPLACE PROCEDURE API_INTERNAL.Create_Appointment(
-    IN p_Foreigner_ID BIGINT,
-    IN p_Staff_ID BIGINT,
-    IN p_Office_ID BIGINT,
-    IN p_Appointment_Date_Time TIMESTAMPTZ,
-    IN p_Appointment_Type VARCHAR(100),
-    IN p_Appointment_Status VARCHAR(30),
-    INOUT p_Created_Appointment_ID BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    IF p_Appointment_Date_Time IS NULL
-       OR p_Appointment_Type IS NULL OR BTRIM(p_Appointment_Type) = ''
-       OR p_Appointment_Status IS NULL OR BTRIM(p_Appointment_Status) = '' THEN
-        RAISE EXCEPTION 'Appointment date, type and status are required';
-    END IF;
-
-    -- Foreign keys validate Foreigner_ID, Office_ID and optional Staff_ID.
-    INSERT INTO ENTITY.Appointments (
-        Foreigner_ID, Staff_ID, Office_ID,
-        Appointment_Date_Time, Appointment_Type, Appointment_Status
-    )
-    VALUES (
-        p_Foreigner_ID, p_Staff_ID, p_Office_ID,
-        p_Appointment_Date_Time, p_Appointment_Type, p_Appointment_Status
-    )
-    RETURNING Appointment_ID INTO p_Created_Appointment_ID;
-END;
-$$;
-
-
--- ===============================
 -- B.4 - ISSUE VISA / PERMIT
 -- ===============================
 CREATE OR REPLACE PROCEDURE API_INTERNAL.Issue_Visa_Permit(
@@ -97,7 +20,17 @@ DECLARE
     v_Max_Allowed_Days INTEGER;
 BEGIN
     IF p_Type_Name IS NULL OR BTRIM(p_Type_Name) = '' THEN
-        RAISE EXCEPTION 'Permit type cannot be empty';
+        RAISE EXCEPTION 'Permit type cannot be empty'
+            USING ERRCODE = 'FN002';
+    END IF;
+
+    PERFORM 1
+    FROM ENTITY.Foreigners AS AForeigner
+    WHERE AForeigner.Foreigner_ID = p_Foreigner_ID;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Foreigner_ID % not found', p_Foreigner_ID
+            USING ERRCODE = 'FN001';
     END IF;
 
     SELECT APermitType.Max_Allowed_Days
@@ -107,13 +40,15 @@ BEGIN
     FOR SHARE;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Permit type % does not exist', p_Type_Name;
+        RAISE EXCEPTION 'Permit type % does not exist', p_Type_Name
+            USING ERRCODE = 'FN001';
     END IF;
 
     IF NOT API_INTERNAL.Validate_Permit_Duration(
         p_Valid_From, p_Valid_Until, v_Max_Allowed_Days
     ) THEN
-        RAISE EXCEPTION 'Permit dates exceed allowed duration or are invalid';
+        RAISE EXCEPTION 'Permit dates exceed allowed duration or are invalid'
+            USING ERRCODE = 'FN002';
     END IF;
 
     INSERT INTO ENTITY.Visas_And_Permits (
@@ -152,7 +87,8 @@ BEGIN
     IF p_Entry_Date_Time IS NULL
        OR p_Entered_Border_Line IS NULL
        OR BTRIM(p_Entered_Border_Line) = '' THEN
-        RAISE EXCEPTION 'Entry time and border line are required';
+        RAISE EXCEPTION 'Entry time and border line are required'
+            USING ERRCODE = 'FN002';
     END IF;
 
    
@@ -162,7 +98,8 @@ BEGIN
     FOR UPDATE;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Foreigner_ID % not found', p_Foreigner_ID;
+        RAISE EXCEPTION 'Foreigner_ID % not found', p_Foreigner_ID
+            USING ERRCODE = 'FN001';
     END IF;
 
     PERFORM 1
@@ -170,7 +107,8 @@ BEGIN
     WHERE AStaff.Staff_ID = p_Staff_ID;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Staff_ID % not found', p_Staff_ID;
+        RAISE EXCEPTION 'Staff_ID % not found', p_Staff_ID
+            USING ERRCODE = 'FN001';
     END IF;
 
     -- Verify the selected document belongs to this person and is
@@ -181,33 +119,24 @@ BEGIN
         ON ADocument.Document_ID = AHasDocument.Document_ID
     WHERE AHasDocument.Foreigner_ID = p_Foreigner_ID
       AND ADocument.Document_ID = p_Document_ID
-      AND ADocument.Document_Status = 'Valid'
+      AND ADocument.Document_Status IN ('Valid', 'Expired')
       AND ADocument.Expiration_Date >= p_Entry_Date_Time::DATE
       AND (ADocument.Issued_Date IS NULL
            OR ADocument.Issued_Date <= p_Entry_Date_Time::DATE);
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Document % is not valid for foreigner % at entry time',
-            p_Document_ID, p_Foreigner_ID;
+            p_Document_ID, p_Foreigner_ID
+            USING ERRCODE = 'FN005';
     END IF;
 
-    -- Test restrictions as of the requested entry date, rather than
-    -- using a CURRENT_DATE-only view.
-    IF EXISTS (
-        SELECT 1
-        FROM RELATION.Subjected_To AS ASubjectedTo
-        INNER JOIN ENTITY.Restrictions AS ARestriction
-            ON ARestriction.Restriction_Decision_No =
-               ASubjectedTo.Restriction_Decision_No
-        WHERE ASubjectedTo.Foreigner_ID = p_Foreigner_ID
-          AND ARestriction.Imposed_Date <= p_Entry_Date_Time::DATE
-          AND (
-              ARestriction.Expiry_Date IS NULL
-              OR ARestriction.Expiry_Date >= p_Entry_Date_Time::DATE
-          )
+    IF API_INTERNAL.Has_Restriction_On_Date(
+        p_Foreigner_ID,
+        p_Entry_Date_Time::DATE
     ) THEN
         RAISE EXCEPTION 'Foreigner % has an active entry restriction',
-            p_Foreigner_ID;
+            p_Foreigner_ID
+            USING ERRCODE = 'FN003';
     END IF;
 
     -- Records_Entry and Records_Exit are the authoritative
@@ -223,7 +152,8 @@ BEGIN
           AND AExit.Travel_Record_ID IS NULL
     ) THEN
         RAISE EXCEPTION 'Foreigner % already has an open travel cycle',
-            p_Foreigner_ID;
+            p_Foreigner_ID
+            USING ERRCODE = 'FN004';
     END IF;
 
     INSERT INTO ENTITY.Travel_Records (
@@ -269,7 +199,17 @@ BEGIN
     IF p_Exit_Date_Time IS NULL
        OR p_Exit_Border_Line IS NULL
        OR BTRIM(p_Exit_Border_Line) = '' THEN
-        RAISE EXCEPTION 'Exit time and border line are required';
+        RAISE EXCEPTION 'Exit time and border line are required'
+            USING ERRCODE = 'FN002';
+    END IF;
+
+    PERFORM 1
+    FROM APP_INTERNAL.System_Users AS AStaff
+    WHERE AStaff.Staff_ID = p_Staff_ID;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Staff_ID % not found', p_Staff_ID
+            USING ERRCODE = 'FN001';
     END IF;
 
     SELECT ATravelRecord.Entry_Date_Time
@@ -281,11 +221,13 @@ BEGIN
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Travel record % does not exist or is already closed',
-            p_Travel_Record_ID;
+            p_Travel_Record_ID
+            USING ERRCODE = 'FN004';
     END IF;
 
     IF p_Exit_Date_Time < v_Entry_Date_Time THEN
-        RAISE EXCEPTION 'Exit time cannot be earlier than entry time';
+        RAISE EXCEPTION 'Exit time cannot be earlier than entry time'
+            USING ERRCODE = 'FN002';
     END IF;
 
     PERFORM 1
@@ -293,7 +235,8 @@ BEGIN
     WHERE AEntry.Travel_Record_ID = p_Travel_Record_ID;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Travel record % has no official entry', p_Travel_Record_ID;
+        RAISE EXCEPTION 'Travel record % has no official entry', p_Travel_Record_ID
+            USING ERRCODE = 'FN004';
     END IF;
 
     IF EXISTS (
@@ -302,7 +245,8 @@ BEGIN
         WHERE AExit.Travel_Record_ID = p_Travel_Record_ID
     ) THEN
         RAISE EXCEPTION 'Travel record % already has an exit record',
-            p_Travel_Record_ID;
+            p_Travel_Record_ID
+            USING ERRCODE = 'FN004';
     END IF;
 
     UPDATE ENTITY.Travel_Records
@@ -335,7 +279,8 @@ DECLARE
     v_Restriction_IDs BIGINT[];
 BEGIN
     IF p_Confirm_Permanent_Deletion IS DISTINCT FROM TRUE THEN
-        RAISE EXCEPTION 'Permanent deletion requires explicit TRUE confirmation';
+        RAISE EXCEPTION 'Permanent deletion requires explicit TRUE confirmation'
+            USING ERRCODE = 'FN002';
     END IF;
 
     PERFORM 1
@@ -344,7 +289,8 @@ BEGIN
     FOR UPDATE;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Foreigner_ID % not found', p_Foreigner_ID;
+        RAISE EXCEPTION 'Foreigner_ID % not found', p_Foreigner_ID
+            USING ERRCODE = 'FN001';
     END IF;
 
     SELECT COALESCE(ARRAY_AGG(AHasTravelRecord.Travel_Record_ID), ARRAY[]::BIGINT[])
@@ -398,9 +344,6 @@ BEGIN
     DELETE FROM ENTITY.Residencies
     WHERE Foreigner_ID = p_Foreigner_ID;
 
-    DELETE FROM ENTITY.Appointments
-    WHERE Foreigner_ID = p_Foreigner_ID;
-
     DELETE FROM ENTITY.Travel_Records
     WHERE Travel_Record_ID = ANY(v_Travel_Record_IDs);
 
@@ -433,16 +376,19 @@ DECLARE
 BEGIN
     IF p_Executed_SQL_Query IS NULL
        OR BTRIM(p_Executed_SQL_Query) = '' THEN
-        RAISE EXCEPTION 'Query text cannot be empty';
+        RAISE EXCEPTION 'Query text cannot be empty'
+            USING ERRCODE = 'FN002';
     END IF;
 
     PERFORM 1
     FROM APP_INTERNAL.System_Users AS AStaff
     WHERE AStaff.Staff_ID = p_Staff_ID
-    FOR UPDATE;
+    -- Serializes sequence numbers per officer without blocking FK checks
+    FOR NO KEY UPDATE;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Staff_ID % not found', p_Staff_ID;
+        RAISE EXCEPTION 'Staff_ID % not found', p_Staff_ID
+            USING ERRCODE = 'FN001';
     END IF;
 
     SELECT COALESCE(MAX(ALog.Query_Sequence_No), 0) + 1
@@ -454,5 +400,147 @@ BEGIN
         Staff_ID, Query_Sequence_No, Executed_SQL_Query
     )
     VALUES (p_Staff_ID, v_Sequence_No, p_Executed_SQL_Query);
+END;
+$$;
+
+
+
+-- ===============================
+-- B.9 - EXPIRE OUTDATED STATUSES
+-- ===============================
+CREATE OR REPLACE PROCEDURE API_INTERNAL.Expire_Outdated_Statuses(
+    INOUT p_Expired_Documents INTEGER DEFAULT NULL,
+    INOUT p_Expired_Permits INTEGER DEFAULT NULL
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE ENTITY.Travel_Documents AS ADocument
+    SET Document_Status = 'Expired'
+    WHERE ADocument.Document_Status = 'Valid'
+      AND ADocument.Expiration_Date < CURRENT_DATE;
+
+    GET DIAGNOSTICS p_Expired_Documents = ROW_COUNT;
+
+    UPDATE ENTITY.Visas_And_Permits AS AVisaPermit
+    SET Permit_Status = 'Expired'
+    WHERE AVisaPermit.Permit_Status = 'Valid'
+      AND AVisaPermit.Valid_Until < CURRENT_DATE;
+
+    GET DIAGNOSTICS p_Expired_Permits = ROW_COUNT;
+END;
+$$;
+
+
+
+-- ===============================
+-- B.10 - DELETE TRAVEL DOCUMENT
+-- ===============================
+CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Travel_Document(
+    IN p_Document_ID BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM 1
+    FROM ENTITY.Travel_Documents AS ADocument
+    WHERE ADocument.Document_ID = p_Document_ID
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Document_ID % not found', p_Document_ID
+            USING ERRCODE = 'FN001';
+    END IF;
+
+    -- trg_protect_document_relationships blocks documents used in travel
+    DELETE FROM RELATION.Has_Travel_Document
+    WHERE Document_ID = p_Document_ID;
+
+    DELETE FROM ENTITY.Travel_Documents
+    WHERE Document_ID = p_Document_ID;
+END;
+$$;
+
+
+
+-- ===============================
+-- B.11 - DELETE VISA / PERMIT
+-- ===============================
+CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Visa_Permit(
+    IN p_Visa_Permit_ID BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM 1
+    FROM ENTITY.Visas_And_Permits AS AVisaPermit
+    WHERE AVisaPermit.Visa_Permit_ID = p_Visa_Permit_ID
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Visa_Permit_ID % not found', p_Visa_Permit_ID
+            USING ERRCODE = 'FN001';
+    END IF;
+
+    DELETE FROM RELATION.Categorized
+    WHERE Visa_Permit_ID = p_Visa_Permit_ID;
+
+    DELETE FROM RELATION.Has_Visa_Or_Permit
+    WHERE Visa_Permit_ID = p_Visa_Permit_ID;
+
+    DELETE FROM ENTITY.Visas_And_Permits
+    WHERE Visa_Permit_ID = p_Visa_Permit_ID;
+END;
+$$;
+
+
+
+-- ===============================
+-- B.12 - DELETE RESTRICTION
+-- ===============================
+CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Restriction(
+    IN p_Restriction_Decision_No BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM 1
+    FROM ENTITY.Restrictions AS ARestriction
+    WHERE ARestriction.Restriction_Decision_No = p_Restriction_Decision_No
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Restriction_Decision_No % not found', p_Restriction_Decision_No
+            USING ERRCODE = 'FN001';
+    END IF;
+
+    DELETE FROM RELATION.Subjected_To
+    WHERE Restriction_Decision_No = p_Restriction_Decision_No;
+
+    DELETE FROM ENTITY.Restrictions
+    WHERE Restriction_Decision_No = p_Restriction_Decision_No;
+END;
+$$;
+
+
+
+-- ===============================
+-- B.13 - DELETE RESIDENCY
+-- ===============================
+CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Residency(
+    IN p_Foreigner_ID BIGINT,
+    IN p_Valid_From DATE
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    DELETE FROM ENTITY.Residencies
+    WHERE Foreigner_ID = p_Foreigner_ID
+      AND Valid_From = p_Valid_From;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Residency of foreigner % from % not found', p_Foreigner_ID, p_Valid_From
+            USING ERRCODE = 'FN001';
+    END IF;
 END;
 $$;

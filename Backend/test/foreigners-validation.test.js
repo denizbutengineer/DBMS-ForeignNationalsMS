@@ -14,7 +14,6 @@ const validForeigner = {
   gender: 'Female',
   foreignNationalId: 'ABC12345',
   maritalStatus: 'Single',
-  isPresent: true,
 }
 
 test('foreigner ID accepts positive numeric IDs only', () => {
@@ -26,7 +25,13 @@ test('foreigner ID accepts positive numeric IDs only', () => {
 test('valid foreigner payload is normalized', () => {
   const payload = validateForeignerPayload(validForeigner)
   assert.equal(payload.firstName, 'Ada')
-  assert.equal(payload.isPresent, true)
+  assert.equal(payload.foreignNationalId, 'ABC12345')
+  assert.equal(payload.maritalStatus, 'Single')
+})
+
+test('presence is derived from border records and cannot be written', () => {
+  assert.throws(() => validateForeignerPayload({ ...validForeigner, isPresent: true }), { status: 400 })
+  assert.throws(() => validateForeignerPayload({ isPresent: false }, { partial: true }), { status: 400 })
 })
 
 test('foreigner validation rejects invalid dates, enums and unknown fields', () => {

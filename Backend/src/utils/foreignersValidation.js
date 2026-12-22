@@ -8,7 +8,6 @@ const EDITABLE_FIELDS = [
   'gender',
   'foreignNationalId',
   'maritalStatus',
-  'isPresent',
 ]
 
 function badRequest(message) {
@@ -77,10 +76,8 @@ function validateForeignerPayload(body, { partial = false } = {}) {
     if (value && !ALLOWED_MARITAL_STATUSES.includes(value)) throw badRequest('Select a valid marital status.')
     payload.maritalStatus = value || null
   }
-  if (has('isPresent')) {
-    if (typeof body.isPresent !== 'boolean') throw badRequest('Presence status must be true or false.')
-    payload.isPresent = body.isPresent
-  }
+  // Presence is derived from border entry/exit records.
+  if (has('isPresent')) throw badRequest('isPresent is calculated from border records and cannot be set.')
 
   const unknown = Object.keys(body).filter((key) => !EDITABLE_FIELDS.includes(key))
   if (unknown.length) throw badRequest(`Unsupported fields: ${unknown.join(', ')}.`)
@@ -104,10 +101,19 @@ function parseListOptions(query = {}) {
   return { page, limit, search, nationality, gender, isPresent }
 }
 
+function validateCitizenshipPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw badRequest('A valid JSON object is required.')
+  const unknown = Object.keys(body).filter((key) => key !== 'confirm')
+  if (unknown.length) throw badRequest(`Unsupported fields: ${unknown.join(', ')}.`)
+  if (body.confirm !== true) throw badRequest('Citizenship transition permanently deletes records; send { "confirm": true } to continue.')
+  return true
+}
+
 module.exports = {
   ALLOWED_GENDERS,
   ALLOWED_MARITAL_STATUSES,
   parseForeignerId,
   validateForeignerPayload,
+  validateCitizenshipPayload,
   parseListOptions,
 }

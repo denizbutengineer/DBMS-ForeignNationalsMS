@@ -1,5 +1,8 @@
+const { mapDatabaseError } = require('../utils/dbErrors')
+
 function errorHandler(error, _req, res, _next) {
-  console.error(error.stack || error)
+  mapDatabaseError(error)
+  if (!Number.isInteger(error.status) || error.status >= 500) console.error(error.stack || error)
 
   const statusCode = Number.isInteger(error.status)
     ? error.status
@@ -8,7 +11,7 @@ function errorHandler(error, _req, res, _next) {
       : 500
 
   res.status(statusCode).json({
-    error: statusCode >= 500 ? 'INTERNAL_SERVER_ERROR' : 'REQUEST_ERROR',
+    error: statusCode >= 500 ? 'INTERNAL_SERVER_ERROR' : error.publicCode || 'REQUEST_ERROR',
     message:
       statusCode >= 500
         ? 'An unexpected server error occurred.'

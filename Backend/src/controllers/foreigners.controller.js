@@ -1,7 +1,9 @@
 const foreignersService = require('../services/foreigners.service')
+const foreignerViews = require('../services/foreignerViews.service')
 const {
   parseForeignerId,
   validateForeignerPayload,
+  validateCitizenshipPayload,
   parseListOptions,
 } = require('../utils/foreignersValidation')
 
@@ -34,10 +36,6 @@ async function create(req, res, next) {
     const foreigner = await foreignersService.insertForeigner(payload)
     return res.status(201).json({ foreigner })
   } catch (error) {
-    if (error.code === '23505') {
-      error.status = 409
-      error.message = 'A record with the same unique identifier already exists.'
-    }
     return next(error)
   }
 }
@@ -52,12 +50,40 @@ async function update(req, res, next) {
     }
     return res.json({ foreigner })
   } catch (error) {
-    if (error.code === '23505') {
-      error.status = 409
-      error.message = 'A record with the same unique identifier already exists.'
-    }
     return next(error)
   }
 }
 
-module.exports = { list, getById, create, update }
+// Irreversible: B.7 deletes the foreigner and every travel, permit, restriction and residency record.
+async function citizenship(req, res, next) {
+  try {
+    const id = parseForeignerId(req.params.foreignerId)
+    validateCitizenshipPayload(req.body)
+    await foreignersService.processCitizenship(id)
+    return res.json({ foreignerId: id, message: 'Citizenship transition completed. All foreign national records were removed.' })
+  } catch (error) {
+    return next(error)
+  }
+}
+
+async function travelHistory(req, res, next) {
+  try {
+    const id = parseForeignerId(req.params.foreignerId)
+    const page = Math.min(100000, Math.max(1, Number.parseInt(req.query.page, 10) || 1))
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20))
+    return res.json(await foreignerViews.getTravelHistory(id, { page, limit }))
+  } catch (error) {
+    return next(error)
+  }
+}
+
+async function checkpoint(req, res, next) {
+  try {
+    const id = parseForeignerId(req.params.foreignerId)
+    return res.json({ checkpoint: await foreignerViews.getCheckpoint(id) })
+  } catch (error) {
+    return next(error)
+  }
+}
+
+module.exports = { list, getById, create, update, citizenship, travelHistory, checkpoint }

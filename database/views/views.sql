@@ -27,7 +27,8 @@ SELECT
     F.Last_Name,
     F.Nationality,
     TR.Entry_Date_Time,
-    TR.Entered_Border_Line
+    TR.Entered_Border_Line,
+    TR.Travel_Record_ID
 
 FROM ENTITY.Foreigners AS F
 
@@ -63,15 +64,31 @@ SELECT
         AResult.Entry_Date_Time,
         AResult.Exit_Date_Time,
         AResult.Entered_Border_Line,
-        AResult.Exit_Border_Line
-   
+        AResult.Exit_Border_Line,
+        ADocument.Document_ID,
+        ADocument.Serial_Number,
+        AEntry.Staff_ID AS Entry_Staff_ID,
+        AExit.Staff_ID AS Exit_Staff_ID
+
 FROM ENTITY.Foreigners as AForeigner
 
 INNER JOIN RELATION.Has_Travel_Record AS AFTR
     ON AForeigner.Foreigner_ID = AFTR.Foreigner_ID
 
 INNER JOIN ENTITY.Travel_Records AS AResult
-    ON AFTR.Travel_Record_ID = AResult.Travel_Record_ID;
+    ON AFTR.Travel_Record_ID = AResult.Travel_Record_ID
+
+LEFT JOIN RELATION.Used_In_Travel AS AUsed
+    ON AUsed.Travel_Record_ID = AResult.Travel_Record_ID
+
+LEFT JOIN ENTITY.Travel_Documents AS ADocument
+    ON ADocument.Document_ID = AUsed.Document_ID
+
+LEFT JOIN RELATION.Records_Entry AS AEntry
+    ON AEntry.Travel_Record_ID = AResult.Travel_Record_ID
+
+LEFT JOIN RELATION.Records_Exit AS AExit
+    ON AExit.Travel_Record_ID = AResult.Travel_Record_ID;
 
 
 
@@ -220,41 +237,6 @@ LEFT JOIN ENTITY.Residencies AS AResidency
     ON AForeigner.Foreigner_ID = AResidency.Foreigner_ID;
 
 -- ============================================
--- C.7 - APPOINTMENT OVERVIEW
--- ============================================
-
-CREATE OR REPLACE VIEW API_INTERNAL.Appointment_Overview AS
-SELECT
-    AAppointment.Appointment_ID,
-    AAppointment.Appointment_Date_Time,
-    AAppointment.Appointment_Type,
-    AAppointment.Appointment_Status,
-
-    AForeigner.Foreigner_ID,
-    AForeigner.First_Name AS Foreigner_First_Name,
-    AForeigner.Last_Name AS Foreigner_Last_Name,
-
-    AOffice.Office_ID,
-    AOffice.Office_Name,
-    AOffice.Province,
-
-    AStaff.Staff_ID,
-    AStaff.First_Name AS Staff_First_Name,
-    AStaff.Last_Name AS Staff_Last_Name
-
-FROM ENTITY.Appointments AS AAppointment
-
-INNER JOIN ENTITY.Foreigners AS AForeigner
-    ON AAppointment.Foreigner_ID = AForeigner.Foreigner_ID
-
-INNER JOIN ENTITY.Offices AS AOffice
-    ON AAppointment.Office_ID = AOffice.Office_ID
-
-LEFT JOIN APP_INTERNAL.System_Users AS AStaff
-    ON AAppointment.Staff_ID = AStaff.Staff_ID;
-
-
--- ============================================
 -- C.8 - BORDER CHECKPOINT OVERVIEW
 -- ============================================
 
@@ -369,20 +351,20 @@ SELECT
         WHERE AResidency.Is_Valid = 1
     ) AS Foreigners_With_Valid_Residency,
 
-    -- APPOINTMENTS
     (
         SELECT COUNT(*)
-        FROM ENTITY.Appointments AS AAppointment
-    ) AS Total_Appointments,
+        FROM API_INTERNAL.Active_Restrictions AS ARestriction
+    ) AS Active_Restriction_Decisions,
+
+    -- TODAY'S BORDER MOVEMENTS
+    (
+        SELECT COUNT(*)
+        FROM ENTITY.Travel_Records AS ATravelRecord
+        WHERE ATravelRecord.Entry_Date_Time::DATE = CURRENT_DATE
+    ) AS Todays_Entries,
 
     (
         SELECT COUNT(*)
-        FROM ENTITY.Appointments AS AAppointment
-        WHERE AAppointment.Staff_ID IS NULL
-    ) AS Unassigned_Appointments,
-
-    -- OFFICES
-    (
-        SELECT COUNT(*)
-        FROM ENTITY.Offices AS AOffice
-    ) AS Total_Offices;
+        FROM ENTITY.Travel_Records AS ATravelRecord
+        WHERE ATravelRecord.Exit_Date_Time::DATE = CURRENT_DATE
+    ) AS Todays_Exits;

@@ -1,4 +1,7 @@
-const { Pool } = require('pg')
+const { Pool, types } = require('pg')
+
+// DATE (OID 1082) stays as 'YYYY-MM-DD'; parsing it into a JS Date shifts the day in UTC+3.
+types.setTypeParser(types.builtins.DATE, (value) => value)
 
 const useConnectionString = Boolean(process.env.DATABASE_URL)
 const sslEnabled = process.env.DB_SSL === 'true'
