@@ -1,4 +1,5 @@
 const { pool } = require('../config/db')
+const { applyStaffContext } = require('../utils/staffContext')
 
 const DEFAULT_SCHEMA_CANDIDATES = ['entity', 'public']
 const COLUMN_MAP = {
@@ -8,20 +9,14 @@ const COLUMN_MAP = {
   dateOfBirth: 'date_of_birth',
   nationality: 'nationality',
   gender: 'gender',
+}
+// Stored in ENTITY.Foreigner_Extra_Information (1:1, optional).
+const EXTRA_COLUMN_MAP = {
   foreignNationalId: 'foreign_national_id',
   maritalStatus: 'marital_status',
-  isPresent: 'is_present',
 }
-const WRITABLE_FIELDS = [
-  'firstName',
-  'lastName',
-  'dateOfBirth',
-  'nationality',
-  'gender',
-  'foreignNationalId',
-  'maritalStatus',
-  'isPresent',
-]
+const WRITABLE_FIELDS = ['firstName', 'lastName', 'dateOfBirth', 'nationality', 'gender']
+const EXTRA_FIELDS = Object.keys(EXTRA_COLUMN_MAP)
 
 let tableMetadataPromise
 
@@ -38,6 +33,11 @@ function getSchemaCandidates() {
     throw error
   }
   return [configured]
+}
+
+async function relationExists(qualifiedName) {
+  const result = await pool.query('SELECT to_regclass($1) IS NOT NULL AS exists', [qualifiedName])
+  return result.rows[0].exists
 }
 
 async function getForeignersTable(forceRefresh = false) {
@@ -73,12 +73,20 @@ async function getForeignersTable(forceRefresh = false) {
         const missing = ['foreigner_id', 'first_name', 'last_name'].filter((column) => !columns.has(column))
         if (missing.length > 0) continue
 
+        const extraName = `${schema}.foreigner_extra_information`
+        const presenceName = 'api_internal.currently_present_foreigners'
         return {
           schema,
           table: 'foreigners',
           columns,
           requiredColumns: requiredBySchema.get(schema) || new Set(),
           qualifiedName: `${quoteIdentifier(schema)}.${quoteIdentifier('foreigners')}`,
+          extra: (await relationExists(extraName))
+            ? `${quoteIdentifier(schema)}.${quoteIdentifier('foreigner_extra_information')}`
+            : null,
+          presence: (await relationExists(presenceName))
+            ? `${quoteIdentifier('api_internal')}.${quoteIdentifier('currently_present_foreigners')}`
+            : null,
         }
       }
 
@@ -96,12 +104,26 @@ async function getForeignersTable(forceRefresh = false) {
   return tableMetadataPromise
 }
 
+function presenceExpression(table) {
+  return `EXISTS (SELECT 1 FROM ${table.presence} AS p WHERE p.${quoteIdentifier('foreigner_id')} = t.${quoteIdentifier('foreigner_id')})`
+}
+
+function fromClause(table) {
+  const join = table.extra
+    ? ` LEFT JOIN ${table.extra} AS e ON e.${quoteIdentifier('foreigner_id')} = t.${quoteIdentifier('foreigner_id')}`
+    : ''
+  return `FROM ${table.qualifiedName} AS t${join}`
+}
+
 function getAvailableFields(table) {
-  return Object.fromEntries(
+  const fields = Object.fromEntries(
     Object.entries(COLUMN_MAP)
       .filter(([key, column]) => key === 'foreignerId' || table.columns.has(column))
       .map(([key]) => [key, true]),
   )
+  if (table.extra) EXTRA_FIELDS.forEach((key) => { fields[key] = true })
+  if (table.presence) fields.isPresent = true
+  return fields
 }
 
 function getRequiredFields(table) {
@@ -111,10 +133,16 @@ function getRequiredFields(table) {
 }
 
 function buildSelectList(table) {
-  return Object.entries(COLUMN_MAP)
+  const parts = Object.entries(COLUMN_MAP)
     .filter(([, column]) => table.columns.has(column))
-    .map(([key, column]) => `${quoteIdentifier(column)} AS ${quoteIdentifier(key === 'foreignerId' ? 'foreignerId' : key)}`)
-    .join(', ')
+    .map(([key, column]) => `t.${quoteIdentifier(column)} AS ${quoteIdentifier(key)}`)
+  if (table.extra) {
+    for (const [key, column] of Object.entries(EXTRA_COLUMN_MAP)) {
+      parts.push(`e.${quoteIdentifier(column)} AS ${quoteIdentifier(key)}`)
+    }
+  }
+  if (table.presence) parts.push(`${presenceExpression(table)} AS ${quoteIdentifier('isPresent')}`)
+  return parts.join(', ')
 }
 
 function mapRow(row) {
@@ -125,14 +153,15 @@ function mapRow(row) {
     dateOfBirth: row.dateOfBirth,
     nationality: row.nationality,
     gender: row.gender,
-    foreignNationalId: row.foreignNationalId,
-    maritalStatus: row.maritalStatus,
-    isPresent: row.isPresent,
+    foreignNationalId: row.foreignNationalId ?? null,
+    maritalStatus: row.maritalStatus ?? null,
+    isPresent: row.isPresent ?? null,
   }
 }
 
 function assertSupportedPayload(table, payload) {
   const unsupported = Object.keys(payload).filter((key) => {
+    if (EXTRA_FIELDS.includes(key)) return !table.extra
     const column = COLUMN_MAP[key]
     return !column || !table.columns.has(column)
   })
@@ -147,15 +176,19 @@ function buildConditions({ search, nationality, gender, isPresent }, table, valu
   const conditions = []
 
   if (search) {
-    const searchableColumns = ['first_name', 'last_name', 'nationality', 'foreign_national_id']
-      .filter((column) => table.columns.has(column))
     const pattern = `%${search}%`
-    const searchParts = searchableColumns.map((column) => {
+    const searchParts = ['first_name', 'last_name', 'nationality']
+      .filter((column) => table.columns.has(column))
+      .map((column) => {
+        values.push(pattern)
+        return `t.${quoteIdentifier(column)} ILIKE $${values.length}`
+      })
+    if (table.extra) {
       values.push(pattern)
-      return `${quoteIdentifier(column)} ILIKE $${values.length}`
-    })
+      searchParts.push(`e.${quoteIdentifier('foreign_national_id')} ILIKE $${values.length}`)
+    }
     values.push(pattern)
-    searchParts.push(`CAST(${quoteIdentifier('foreigner_id')} AS TEXT) ILIKE $${values.length}`)
+    searchParts.push(`CAST(t.${quoteIdentifier('foreigner_id')} AS TEXT) ILIKE $${values.length}`)
     conditions.push(`(${searchParts.join(' OR ')})`)
   }
 
@@ -166,7 +199,7 @@ function buildConditions({ search, nationality, gender, isPresent }, table, valu
       throw error
     }
     values.push(nationality)
-    conditions.push(`${quoteIdentifier('nationality')} = $${values.length}`)
+    conditions.push(`t.${quoteIdentifier('nationality')} = $${values.length}`)
   }
 
   if (gender) {
@@ -176,17 +209,17 @@ function buildConditions({ search, nationality, gender, isPresent }, table, valu
       throw error
     }
     values.push(gender)
-    conditions.push(`${quoteIdentifier('gender')} = $${values.length}`)
+    conditions.push(`t.${quoteIdentifier('gender')} = $${values.length}`)
   }
 
   if (typeof isPresent === 'boolean') {
-    if (!table.columns.has('is_present')) {
+    if (!table.presence) {
       const error = new Error('Presence filtering is not supported by the active database schema.')
       error.status = 400
       throw error
     }
     values.push(isPresent)
-    conditions.push(`${quoteIdentifier('is_present')} = $${values.length}`)
+    conditions.push(`${presenceExpression(table)} = $${values.length}`)
   }
 
   return conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
@@ -197,7 +230,7 @@ async function listForeigners(options) {
   const values = []
   const whereClause = buildConditions(options, table, values)
   const countResult = await pool.query(
-    `SELECT COUNT(*)::int AS total FROM ${table.qualifiedName} ${whereClause}`,
+    `SELECT COUNT(*)::int AS total ${fromClause(table)} ${whereClause}`,
     values,
   )
 
@@ -206,9 +239,9 @@ async function listForeigners(options) {
   const listValues = [...values, limit, offset]
   const listResult = await pool.query(
     `SELECT ${buildSelectList(table)}
-       FROM ${table.qualifiedName}
+       ${fromClause(table)}
        ${whereClause}
-      ORDER BY ${quoteIdentifier('foreigner_id')} DESC
+      ORDER BY t.${quoteIdentifier('foreigner_id')} DESC
       LIMIT $${listValues.length - 1}
       OFFSET $${listValues.length}`,
     listValues,
@@ -233,12 +266,55 @@ async function getForeignerById(foreignerId) {
   const table = await getForeignersTable()
   const result = await pool.query(
     `SELECT ${buildSelectList(table)}
-       FROM ${table.qualifiedName}
-      WHERE ${quoteIdentifier('foreigner_id')} = $1
+       ${fromClause(table)}
+      WHERE t.${quoteIdentifier('foreigner_id')} = $1
       LIMIT 1`,
     [foreignerId],
   )
   return result.rows[0] ? mapRow(result.rows[0]) : null
+}
+
+function splitPayload(payload) {
+  const main = Object.entries(payload).filter(([key]) => WRITABLE_FIELDS.includes(key))
+  const extra = Object.entries(payload).filter(([key]) => EXTRA_FIELDS.includes(key))
+  return { main, extra }
+}
+
+// Upserts only the supplied extra fields; removes the row when nothing is left in it.
+async function saveExtraInformation(client, table, foreignerId, extraEntries) {
+  if (!table.extra || !extraEntries.length) return
+  const columns = extraEntries.map(([key]) => quoteIdentifier(EXTRA_COLUMN_MAP[key]))
+  const values = extraEntries.map(([, value]) => value)
+  await client.query(
+    `INSERT INTO ${table.extra} (${quoteIdentifier('foreigner_id')}, ${columns.join(', ')})
+     VALUES ($1, ${values.map((_, index) => `$${index + 2}`).join(', ')})
+     ON CONFLICT (${quoteIdentifier('foreigner_id')})
+     DO UPDATE SET ${columns.map((column) => `${column} = EXCLUDED.${column}`).join(', ')}`,
+    [foreignerId, ...values],
+  )
+  await client.query(
+    `DELETE FROM ${table.extra}
+      WHERE ${quoteIdentifier('foreigner_id')} = $1
+        AND ${quoteIdentifier('foreign_national_id')} IS NULL
+        AND ${quoteIdentifier('marital_status')} IS NULL`,
+    [foreignerId],
+  )
+}
+
+async function withTransaction(callback) {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await applyStaffContext(client)
+    const result = await callback(client)
+    await client.query('COMMIT')
+    return result
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
 }
 
 async function insertForeigner(payload) {
@@ -256,18 +332,21 @@ async function insertForeigner(payload) {
     throw error
   }
 
-  const entries = Object.entries(payload).filter(([key]) => WRITABLE_FIELDS.includes(key))
-  const columns = entries.map(([key]) => quoteIdentifier(COLUMN_MAP[key]))
-  const placeholders = entries.map((_, index) => `$${index + 1}`)
-  const values = entries.map(([, value]) => value)
-
-  const result = await pool.query(
-    `INSERT INTO ${table.qualifiedName} (${columns.join(', ')})
-     VALUES (${placeholders.join(', ')})
-     RETURNING ${buildSelectList(table)}`,
-    values,
-  )
-  return mapRow(result.rows[0])
+  const { main, extra } = splitPayload(payload)
+  const foreignerId = await withTransaction(async (client) => {
+    const columns = main.map(([key]) => quoteIdentifier(COLUMN_MAP[key]))
+    const placeholders = main.map((_, index) => `$${index + 1}`)
+    const inserted = await client.query(
+      `INSERT INTO ${table.qualifiedName} (${columns.join(', ')})
+       VALUES (${placeholders.join(', ')})
+       RETURNING ${quoteIdentifier('foreigner_id')}`,
+      main.map(([, value]) => value),
+    )
+    const id = String(inserted.rows[0].foreigner_id)
+    await saveExtraInformation(client, table, id, extra)
+    return id
+  })
+  return getForeignerById(foreignerId)
 }
 
 async function updateForeigner(foreignerId, payload) {
@@ -285,25 +364,33 @@ async function updateForeigner(foreignerId, payload) {
     throw error
   }
 
-  const entries = Object.entries(payload).filter(([key]) => WRITABLE_FIELDS.includes(key))
-  if (!entries.length) {
+  const { main, extra } = splitPayload(payload)
+  if (!main.length && !extra.length) {
     const error = new Error('At least one editable field is required.')
     error.status = 400
     throw error
   }
 
-  const assignments = entries.map(([key], index) => `${quoteIdentifier(COLUMN_MAP[key])} = $${index + 1}`)
-  const values = entries.map(([, value]) => value)
-  values.push(foreignerId)
+  const found = await withTransaction(async (client) => {
+    const id = quoteIdentifier('foreigner_id')
+    const result = main.length
+      ? await client.query(
+        `UPDATE ${table.qualifiedName}
+            SET ${main.map(([key], index) => `${quoteIdentifier(COLUMN_MAP[key])} = $${index + 1}`).join(', ')}
+          WHERE ${id} = $${main.length + 1}
+          RETURNING ${id}`,
+        [...main.map(([, value]) => value), foreignerId],
+      )
+      : await client.query(`SELECT ${id} FROM ${table.qualifiedName} WHERE ${id} = $1 FOR UPDATE`, [foreignerId])
+    if (!result.rowCount) return false
+    await saveExtraInformation(client, table, foreignerId, extra)
+    return true
+  })
+  return found ? getForeignerById(foreignerId) : null
+}
 
-  const result = await pool.query(
-    `UPDATE ${table.qualifiedName}
-        SET ${assignments.join(', ')}
-      WHERE ${quoteIdentifier('foreigner_id')} = $${values.length}
-      RETURNING ${buildSelectList(table)}`,
-    values,
-  )
-  return result.rows[0] ? mapRow(result.rows[0]) : null
+async function processCitizenship(foreignerId) {
+  await pool.query('CALL API_INTERNAL.Process_Citizenship_Transition($1, TRUE)', [foreignerId])
 }
 
 module.exports = {
@@ -314,4 +401,5 @@ module.exports = {
   getForeignerById,
   insertForeigner,
   updateForeigner,
+  processCitizenship,
 }

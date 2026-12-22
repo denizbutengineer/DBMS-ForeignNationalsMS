@@ -127,38 +127,13 @@ CREATE TABLE ENTITY.Permit_Types (
 
 
 -- ============================================
--- 8. OFFICES
+-- 8. FOREIGNER EXTRA INFORMATION
 -- ============================================
-CREATE TABLE ENTITY.Offices (
-    Office_ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    Office_Name VARCHAR(100)    NOT NULL,
-    Province VARCHAR(100)       NOT NULL,
-    Address VARCHAR(100)        NOT NULL
+
+
+CREATE TABLE ENTITY.Foreigner_Extra_Information (
+    Foreigner_ID BIGINT PRIMARY KEY,
+
+    Marital_Status VARCHAR(30),
+    Foreign_National_ID VARCHAR(50)
 );
-
--- ============================================
--- 9. APPOINTMENTS
--- ============================================
-
-CREATE TABLE ENTITY.Appointments (
-    Appointment_ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    Foreigner_ID BIGINT NOT NULL,
-    Staff_ID BIGINT,
-    Appointment_Date_Time TIMESTAMPTZ NOT NULL,
-    Office_ID BIGINT NOT NULL,
-    Appointment_Type VARCHAR(100) NOT NULL,
-    Appointment_Status VARCHAR(30) NOT NULL,
-
-    FOREIGN KEY (Foreigner_ID)
-        REFERENCES ENTITY.Foreigners(Foreigner_ID),
-
-    FOREIGN KEY (Staff_ID)
-        REFERENCES APP_INTERNAL.System_Users(Staff_ID),
-
-    FOREIGN KEY (Office_ID)
-        REFERENCES ENTITY.Offices(Office_ID)
-        ON UPDATE CASCADE
-    
-);
-
-

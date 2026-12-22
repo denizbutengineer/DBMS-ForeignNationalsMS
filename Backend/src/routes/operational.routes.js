@@ -1,24 +1,23 @@
 const express = require('express')
-const { requireAuthentication } = require('../middleware/auth.middleware')
+const { requireAuthentication, requireRole } = require('../middleware/auth.middleware')
 const { createResourceController, permitTypes } = require('../controllers/operational.controller')
 
 const router = express.Router()
 
-function mountResource(path, key, idParam = 'id', secondaryParam = null) {
+function mountResource(path, key, idParam = 'id', secondaryParam = null, { readOnly = false } = {}) {
   const controller = createResourceController(key, idParam, secondaryParam)
+  const itemPath = secondaryParam ? `/${path}/:${idParam}/:${secondaryParam}` : `/${path}/:${idParam}`
   router.get(`/${path}`, requireAuthentication, controller.list)
-  if (secondaryParam) {
-    router.get(`/${path}/:${idParam}/:${secondaryParam}`, requireAuthentication, controller.get)
-    router.patch(`/${path}/:${idParam}/:${secondaryParam}`, requireAuthentication, controller.update)
-  } else {
-    router.get(`/${path}/:${idParam}`, requireAuthentication, controller.get)
-    router.patch(`/${path}/:${idParam}`, requireAuthentication, controller.update)
-  }
+  router.get(itemPath, requireAuthentication, controller.get)
+  if (readOnly) return
+  router.patch(itemPath, requireAuthentication, controller.update)
   router.post(`/${path}`, requireAuthentication, controller.create)
+  router.delete(itemPath, requireAuthentication, requireRole('Admin'), controller.remove)
 }
 
 mountResource('travel-documents', 'documents', 'documentId')
-mountResource('travel-records', 'travel', 'travelRecordId')
+// Writes go through POST /api/border/entry and /api/border/exit.
+mountResource('travel-records', 'travel', 'travelRecordId', null, { readOnly: true })
 mountResource('visas-permits', 'permits', 'visaPermitId')
 mountResource('restrictions', 'restrictions', 'restrictionDecisionNo')
 mountResource('residency', 'residency', 'foreignerId', 'validFrom')

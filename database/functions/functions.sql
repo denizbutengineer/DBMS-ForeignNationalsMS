@@ -26,10 +26,6 @@ $$;
 -- A.2 - CALCULATE DAYS REMAINING
 -- ===============================
 
--- ===============================
--- A.2 - CALCULATE DAYS REMAINING
--- ===============================
-
 CREATE OR REPLACE FUNCTION API_INTERNAL.Calculate_Days_Remaining(
     p_Expiration_Date DATE
 )
@@ -126,5 +122,34 @@ AS $$
             p_Valid_Until - p_Valid_From + 1
         ) <= p_Max_Allowed_Days,
         FALSE
+    );
+$$;
+
+
+
+-- ===============================
+-- A.7 - HAS RESTRICTION ON DATE
+-- ===============================
+
+CREATE OR REPLACE FUNCTION API_INTERNAL.Has_Restriction_On_Date(
+    p_Foreigner_ID BIGINT,
+    p_Date DATE
+)
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM RELATION.Subjected_To AS ASubjectedTo
+        INNER JOIN ENTITY.Restrictions AS ARestriction
+            ON ARestriction.Restriction_Decision_No =
+               ASubjectedTo.Restriction_Decision_No
+        WHERE ASubjectedTo.Foreigner_ID = p_Foreigner_ID
+          AND ARestriction.Imposed_Date <= p_Date
+          AND (
+              ARestriction.Expiry_Date IS NULL
+              OR ARestriction.Expiry_Date >= p_Date
+          )
     );
 $$;

@@ -1,5 +1,6 @@
 const { pool } = require('../config/db')
 const { validateOperationalPayload } = require('../utils/operationalValidation')
+const { applyStaffContext } = require('../utils/staffContext')
 
 const SCHEMA_CANDIDATES = ['entity', 'public']
 const RESOURCE_DEFINITIONS = {
@@ -199,6 +200,7 @@ async function createResource(key, payload) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    await applyStaffContext(client)
     const direct = Object.entries(payload).filter(([field]) => meta.definition.fields[field] && meta.columns.has(meta.definition.fields[field]))
     const suppliedColumns = new Set(direct.map(([field]) => meta.definition.fields[field]))
     const missingColumns = [...meta.required].filter((column) => !suppliedColumns.has(column))
@@ -234,6 +236,7 @@ async function updateResource(key, id, secondaryId, payload) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    await applyStaffContext(client)
     const direct = Object.entries(payload).filter(([field]) => meta.definition.fields[field] && meta.columns.has(meta.definition.fields[field]) && !(key === 'residency' && ['foreignerId', 'validFrom'].includes(field)) && !(key === 'restrictions' && field === 'restrictionDecisionNo'))
     if (key === 'residency') {
       if (!/^\d+$/.test(String(id)) || !secondaryId) throw badRequest('A valid Foreigner ID and Valid From date are required.')
@@ -282,4 +285,24 @@ async function listPermitTypes() {
   return []
 }
 
-module.exports = { RESOURCE_DEFINITIONS, getMetadata, safeOptions, listResource, getResource, validatePayload: validateOperationalPayload, createResource, updateResource, listPermitTypes }
+// B.10-B.13 remove the relation rows together with the entity row.
+const DELETE_PROCEDURES = {
+  documents: 'CALL API_INTERNAL.Delete_Travel_Document($1)',
+  permits: 'CALL API_INTERNAL.Delete_Visa_Permit($1)',
+  restrictions: 'CALL API_INTERNAL.Delete_Restriction($1)',
+  residency: 'CALL API_INTERNAL.Delete_Residency($1, $2)',
+}
+
+async function deleteResource(key, id, secondaryId) {
+  const statement = DELETE_PROCEDURES[key]
+  if (!statement) throw badRequest('This record type cannot be deleted.')
+  if (!/^\d+$/.test(String(id)) || /^0+$/.test(String(id))) throw badRequest('A valid record ID is required.')
+  if (key === 'residency') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(secondaryId))) throw badRequest('Valid From must use YYYY-MM-DD format.')
+    await pool.query(statement, [id, secondaryId])
+    return
+  }
+  await pool.query(statement, [id])
+}
+
+module.exports = { RESOURCE_DEFINITIONS, DELETE_PROCEDURES, getMetadata, safeOptions, listResource, getResource, validatePayload: validateOperationalPayload, createResource, updateResource, deleteResource, listPermitTypes }
