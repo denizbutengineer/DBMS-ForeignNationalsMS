@@ -15,6 +15,7 @@ import {
   createForeigner,
   getForeigners,
   updateForeigner,
+  processCitizenship,
 } from '../../services/foreignersService'
 import './Foreigners.css'
 
@@ -166,6 +167,7 @@ export default function Foreigners({ currentUser, onSignIn }) {
   const [isPresent, setIsPresent] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [transitioningId, setTransitioningId] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [dialogValue, setDialogValue] = useState(null)
@@ -209,6 +211,26 @@ export default function Foreigners({ currentUser, onSignIn }) {
     setLoading(true)
     setter(value)
     setPagination((current) => ({ ...current, page: 1 }))
+  }
+
+  async function handleCitizenshipTransition(item) {
+    const confirmed = window.confirm(
+      `Confirm that ${item.firstName} ${item.lastName} has acquired the citizenship recognized by the jurisdiction operating this system?\n\nThis operation permanently removes the foreign-national record and its associated records. It cannot be undone.`,
+    )
+    if (!confirmed) return
+    setTransitioningId(item.foreignerId)
+    setError('')
+    setNotice('')
+    try {
+      await processCitizenship(item.foreignerId)
+      setNotice('Citizenship transition completed. The foreign-national record and associated records were removed.')
+      setLoading(true)
+      setReloadKey((value) => value + 1)
+    } catch (transitionError) {
+      setError(transitionError.message || 'The citizenship transition could not be completed.')
+    } finally {
+      setTransitioningId(null)
+    }
   }
 
   async function saveForeigner(payload) {
@@ -310,7 +332,14 @@ export default function Foreigners({ currentUser, onSignIn }) {
                   {fields.dateOfBirth && <td>{formatDate(item.dateOfBirth)}</td>}
                   {fields.gender && <td>{item.gender || '—'}</td>}
                   {fields.isPresent && <td><span className={`fnms-presence-pill ${item.isPresent ? 'present' : 'away'}`}>{item.isPresent ? 'Present' : 'Not present'}</span></td>}
-                  <td><button className="fnms-icon-button" type="button" onClick={() => { setDialogError(''); setDialogValue(item) }} aria-label={`Edit ${item.firstName} ${item.lastName}`}><Pencil size={15} /></button></td>
+                  <td className="fnms-foreigner-actions-cell">
+                    <button className="fnms-icon-button" type="button" onClick={() => { setDialogError(''); setDialogValue(item) }} aria-label={`Edit ${item.firstName} ${item.lastName}`}><Pencil size={15} /></button>
+                    {['Admin', 'Migration Officer'].includes(currentUser?.role) && (
+                      <button className="fnms-danger-text-button" type="button" onClick={() => handleCitizenshipTransition(item)} disabled={transitioningId !== null || loading}>
+                        {transitioningId === item.foreignerId ? 'Processing…' : 'Citizenship acquired'}
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -324,7 +353,7 @@ export default function Foreigners({ currentUser, onSignIn }) {
           </div>
         </div>
       </section>
-      <p className="fnms-foreigners-footnote">Records are retained for audit and historical references. Deletion is not available in this workspace.</p>
+      <p className="fnms-foreigners-footnote">Foreign-national records are retained during normal operations. Removal is performed only through the authorized citizenship-transition process when the person acquires the citizenship recognized by the jurisdiction operating the system.</p>
 
       {dialogValue && (
         <ForeignerDialog

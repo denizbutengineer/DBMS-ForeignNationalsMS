@@ -317,6 +317,67 @@ async function withTransaction(callback) {
   }
 }
 
+
+function duplicateValuesFromPayload(payload) {
+  return {
+    firstName: payload.firstName ?? null,
+    lastName: payload.lastName ?? null,
+    dateOfBirth: payload.dateOfBirth ?? null,
+    nationality: payload.nationality ?? null,
+    gender: payload.gender ?? null,
+    foreignNationalId: payload.foreignNationalId ?? null,
+    maritalStatus: payload.maritalStatus ?? null,
+  }
+}
+
+function duplicatePredicate(table, values, startIndex = 1) {
+  const clauses = []
+  const parameters = []
+  for (const [field, column] of Object.entries(COLUMN_MAP)) {
+    if (field === 'foreignerId' || !table.columns.has(column)) continue
+    parameters.push(values[field] ?? null)
+    clauses.push(`t.${quoteIdentifier(column)} IS NOT DISTINCT FROM $${startIndex + parameters.length - 1}`)
+  }
+  if (table.extra) {
+    for (const [field, column] of Object.entries(EXTRA_COLUMN_MAP)) {
+      parameters.push(values[field] ?? null)
+      clauses.push(`e.${quoteIdentifier(column)} IS NOT DISTINCT FROM $${startIndex + parameters.length - 1}`)
+    }
+  }
+  return { clauses, parameters }
+}
+
+async function lockDuplicateCandidate(client, values) {
+  // Serializes identical candidate checks without adding database objects or schema changes.
+  await client.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
+    [JSON.stringify(values)],
+  )
+}
+
+async function assertNoExactDuplicate(client, table, values, excludeForeignerId = null) {
+  const predicate = duplicatePredicate(table, values)
+  const exclusion = excludeForeignerId === null
+    ? ''
+    : ` AND t.${quoteIdentifier('foreigner_id')} <> $${predicate.parameters.length + 1}`
+  const parameters = excludeForeignerId === null
+    ? predicate.parameters
+    : [...predicate.parameters, excludeForeignerId]
+  const result = await client.query(
+    `SELECT t.${quoteIdentifier('foreigner_id')}
+       ${fromClause(table)}
+      WHERE ${predicate.clauses.join(' AND ')}${exclusion}
+      LIMIT 1`,
+    parameters,
+  )
+  if (result.rowCount) {
+    const error = new Error('An identical foreign national record already exists. Records with different or missing attribute values are not treated as duplicates.')
+    error.status = 409
+    error.code = 'DUPLICATE_FOREIGNER'
+    throw error
+  }
+}
+
 async function insertForeigner(payload) {
   const table = await getForeignersTable()
   assertSupportedPayload(table, payload)
@@ -334,6 +395,9 @@ async function insertForeigner(payload) {
 
   const { main, extra } = splitPayload(payload)
   const foreignerId = await withTransaction(async (client) => {
+    const duplicateValues = duplicateValuesFromPayload(payload)
+    await lockDuplicateCandidate(client, duplicateValues)
+    await assertNoExactDuplicate(client, table, duplicateValues)
     const columns = main.map(([key]) => quoteIdentifier(COLUMN_MAP[key]))
     const placeholders = main.map((_, index) => `$${index + 1}`)
     const inserted = await client.query(
@@ -373,6 +437,15 @@ async function updateForeigner(foreignerId, payload) {
 
   const found = await withTransaction(async (client) => {
     const id = quoteIdentifier('foreigner_id')
+    const currentResult = await client.query(
+      `SELECT ${buildSelectList(table)} ${fromClause(table)} WHERE t.${id} = $1 FOR UPDATE OF t`,
+      [foreignerId],
+    )
+    if (!currentResult.rowCount) return false
+    const current = mapRow(currentResult.rows[0])
+    const duplicateValues = duplicateValuesFromPayload({ ...current, ...payload })
+    await lockDuplicateCandidate(client, duplicateValues)
+    await assertNoExactDuplicate(client, table, duplicateValues, foreignerId)
     const result = main.length
       ? await client.query(
         `UPDATE ${table.qualifiedName}
