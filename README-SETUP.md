@@ -108,7 +108,7 @@ $env:FNMS_NEW_PASSWORD = 'AStrongPassword123'
 & $psql -U postgres -d fnms -v staff_id=12 -v hash='scrypt$v1$...' -f database\queries\set_user_password.sql
 ```
 
-Optional checks: run the files in `database\seeds\TestSeedPack\` in order (00–07); each one reports `PASS` lines and rolls back its changes.
+Optional checks: after Step 5, `FNMS_INTEGRATION=1` with `npm.cmd --prefix Backend run test:integration` runs the database-backed API tests (test database only; see `README.md`). Also run the files in `database\seeds\TestSeedPack\` in order (00–07); each one reports `PASS` lines and rolls back its changes.
 
 Daily status expiry (B.9) runs once during installation. Without pg_cron, run `database\queries\expire_statuses.sql` when needed.
 

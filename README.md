@@ -94,7 +94,7 @@ DBMS-ForeignNationalsMS/
 │   │   ├── utils/               # Password, session, validation, audit, DB error mapping
 │   │   ├── app.js
 │   │   └── server.js
-│   ├── test/                    # Backend unit tests (node:test) and FNMS_API_Tests.http
+│   ├── test/                    # Unit tests, integration/ (DB-backed), FNMS_API_Tests.http
 │   ├── .env.example
 │   ├── package.json
 │   └── package-lock.json
@@ -307,6 +307,16 @@ npm.cmd --prefix Frontend run lint
 npm.cmd --prefix Frontend run build
 ```
 
+Backend integration tests (51 tests, real PostgreSQL). They write data, so they run only when `FNMS_INTEGRATION=1` is set, against the database in `Backend/.env`. Use a local test database, never a shared one:
+
+```powershell
+$env:FNMS_INTEGRATION = '1'
+npm.cmd --prefix Backend run test:integration
+Remove-Item Env:FNMS_INTEGRATION
+```
+
+The suite signs in as four test officers (`IT_official`, `IT_border`, `IT_migration`, `IT_admin`, last name `Integration`), created on the first run and given a new random password each run; sign-in is disabled again at the end. It covers sessions, the role matrix in the API and in the T.8 triggers, border entry/exit through B.5/B.6 with officer tracking, FN001–FN007 error mapping, registration with T.6 update tracking, permit issue, citizenship transition with cascades, the append-only query log and its grouping. Border movements and test-user query logs stay in the database; everything else is rolled back or removed by the citizenship test.
+
 Database tests: `database/seeds/TestSeedPack/` holds read-only checks (00, 06) and rollback tests (01–05, 07) for constraints, triggers, cascades, the citizenship transition and the delete procedures. They leave no data behind; see its README for the expected PASS counts.
 
 API scenario: `Backend/test/FNMS_API_Tests.http` walks through every role (Official, Border Police, Migration Officer, Admin) against a seeded database. Open it with the VS Code REST Client extension after running `database/queries/set_test_passwords.sql` on a local test database.
@@ -363,4 +373,4 @@ The API changed under the current React client. Until the web team updates it:
 
 ## Project status
 
-Database: schema, constraints, views, functions, procedures, triggers, cascades, indexes, seed data and the test pack are complete. Backend: all modules are integrated with the database (staff context, role checks, procedures, query audit, error mapping) and covered by unit tests. Remaining: automated database-backed integration tests, the Frontend follow-ups above and the Windows Server deployment.
+Database: schema, constraints, views, functions, procedures, triggers, cascades, indexes, seed data and the test pack are complete. Backend: all modules are integrated with the database (staff context, role checks, procedures, query audit, error mapping) and covered by unit tests. Database-backed integration tests run with `npm run test:integration`. Remaining: the Frontend follow-ups above and the Windows Server deployment.

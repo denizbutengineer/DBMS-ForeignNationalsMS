@@ -8,7 +8,7 @@ This repository holds the PostgreSQL database (`database/`), the Express API tha
 
 - PostgreSQL: `database/` (install with `database/initialization/init_database.sql`)
 - Database tests: `database/seeds/TestSeedPack`
-- Express: `Backend/src`, unit tests in `Backend/test`
+- Express: `Backend/src`, unit tests in `Backend/test`, database-backed integration tests in `Backend/test/integration`
 - React/Vite: `Frontend/src`
 - API scenario: `Backend/test/FNMS_API_Tests.http`
 - Data-access contract: `docs/WEB-APPLICATION-DATA-ACCESS.md`
@@ -50,6 +50,7 @@ Record deletion is not exposed by the API. This is intentional: these are admini
 - Fresh database install with `init_database.sql`: summary `19 | 9 | 40 | 7 | 40 | 5000`.
 - Database test pack 00–07: all PASS, no failures.
 - Backend unit tests: 33 passed, 0 failed.
+- Backend integration tests (`npm run test:integration`, real PostgreSQL): 51 passed, 0 failed, also on a second run against the same database. With the T.8 role trigger on `ENTITY.Restrictions` disabled, exactly the matching test failed.
 - API scenario `Backend/test/FNMS_API_Tests.http` against the seeded database: every response as expected, no `500`.
 - The Frontend was not changed in this delivery.
 
@@ -74,6 +75,5 @@ Verify `GET http://127.0.0.1:3000/api/health/ready` and the Vite application at 
 
 ## Open items
 
-- Automated database-backed integration tests (the `.http` scenario is manual).
 - Frontend follow-ups for the web team: see "Frontend follow-ups" in `README.md` (border endpoints, `isPresent`, status options, role-based buttons, query-log repeats).
 - Windows Server deployment (see `README.md`).
