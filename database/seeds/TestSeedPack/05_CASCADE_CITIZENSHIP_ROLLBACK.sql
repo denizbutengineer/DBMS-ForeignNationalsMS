@@ -18,7 +18,7 @@ BEGIN
     INSERT INTO ENTITY.Foreigners (First_Name, Last_Name)
     VALUES ('FNMS_CASCADE', 'PARENT') RETURNING Foreigner_ID INTO v_F;
     INSERT INTO APP_INTERNAL.System_Users (First_Name, Last_Name, Role, Password_Hash)
-    VALUES ('FNMS', 'CASCADE_STAFF', 'Officer', 'NOT_A_LOGIN_CREDENTIAL')
+    VALUES ('FNMS', 'CASCADE_STAFF', 'Border Police', 'NOT_A_LOGIN_CREDENTIAL')
     RETURNING Staff_ID INTO v_Staff;
     INSERT INTO ENTITY.Residencies (Foreigner_ID, Valid_From, Address)
     VALUES (v_F, CURRENT_DATE, 'FNMS Test Residence');
@@ -93,7 +93,7 @@ BEGIN
     INSERT INTO ENTITY.Foreigners (First_Name, Last_Name)
     VALUES ('FNMS_B7', 'CITIZENSHIP') RETURNING Foreigner_ID INTO v_F;
     INSERT INTO APP_INTERNAL.System_Users (First_Name, Last_Name, Role, Password_Hash)
-    VALUES ('FNMS', 'B7_STAFF', 'Officer', 'NOT_A_LOGIN_CREDENTIAL')
+    VALUES ('FNMS', 'B7_STAFF', 'Border Police', 'NOT_A_LOGIN_CREDENTIAL')
     RETURNING Staff_ID INTO v_Staff;
     INSERT INTO ENTITY.Travel_Documents
         (Serial_Number, Document_Type, Issued_Date, Expiration_Date, Issued_Country, Document_Status)

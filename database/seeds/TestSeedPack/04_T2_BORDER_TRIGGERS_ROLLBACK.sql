@@ -19,7 +19,7 @@ BEGIN
     VALUES ('FNMS_T2', 'BORDER') RETURNING Foreigner_ID INTO v_F;
     INSERT INTO APP_INTERNAL.System_Users
         (First_Name, Last_Name, Role, Password_Hash)
-    VALUES ('FNMS', 'TEST_OFFICER', 'Officer', 'NOT_A_LOGIN_CREDENTIAL')
+    VALUES ('FNMS', 'TEST_OFFICER', 'Border Police', 'NOT_A_LOGIN_CREDENTIAL')
     RETURNING Staff_ID INTO v_Staff;
     INSERT INTO ENTITY.Travel_Documents
         (Serial_Number, Document_Type, Issued_Date, Expiration_Date, Issued_Country, Document_Status)

@@ -1,4 +1,6 @@
 const { authenticateStaff } = require('../services/auth.service')
+const { runWithPendingAudit, getAuditContext } = require('../utils/auditContext')
+const { flushPendingAudit } = require('../utils/queryAudit')
 const { createSessionToken, setSessionCookie, clearSessionCookie } = require('../utils/session')
 
 const attemptsByIp = new Map()
@@ -40,7 +42,11 @@ async function login(req, res, next) {
       })
     }
 
-    const user = await authenticateStaff(staffId, password)
+    // Failed attempts are not attributed: the Staff ID may not exist
+    const { user, context } = await runWithPendingAudit(async () => ({
+      user: await authenticateStaff(staffId, password),
+      context: getAuditContext(),
+    }))
     if (!user) {
       return res.status(401).json({
         error: 'INVALID_CREDENTIALS',
@@ -49,6 +55,7 @@ async function login(req, res, next) {
     }
 
     clearAttempts(ip)
+    void flushPendingAudit(context, user.staffId)
     const token = createSessionToken(user)
     setSessionCookie(res, token)
     return res.status(200).json({ user })

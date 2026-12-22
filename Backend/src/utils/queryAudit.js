@@ -27,6 +27,10 @@ function wrapQuery(originalQuery) {
     const context = getAuditContext()
     const sqlText = getSqlText(args)
     const result = originalQuery(...args)
+    if (context?.pending && !context.staffId && sqlText) {
+      context.pending.push(sqlText)
+      return result
+    }
     if (callbackStyle || !context?.staffId || context.skipAudit || typeof result?.then !== 'function' || !sqlText) {
       return result
     }
@@ -59,4 +63,13 @@ function installQueryAudit(pool) {
   Object.defineProperty(pool, '__fnmsAuditInstalled', { value: true })
 }
 
-module.exports = { installQueryAudit }
+// Writes queries held by runWithPendingAudit under the identified staff member, in order.
+async function flushPendingAudit(context, staffId) {
+  if (!context?.pending?.length) return
+  const statements = context.pending.splice(0)
+  for (const sqlText of statements) {
+    await auditResult({ staffId: String(staffId) }, sqlText)
+  }
+}
+
+module.exports = { installQueryAudit, flushPendingAudit }

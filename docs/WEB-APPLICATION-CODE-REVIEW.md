@@ -2,51 +2,56 @@
 
 ## Scope
 
-This workstream owns the React user interface and Express application layer. The SQL/schema/seed files in `database/` remain under the database workstream and are not changed by this delivery.
+This repository holds the PostgreSQL database (`database/`), the Express API that integrates with it (`Backend/`) and the React client (`Frontend/`).
 
 ## Active source of truth
 
+- PostgreSQL: `database/` (install with `database/initialization/init_database.sql`)
+- Database tests: `database/seeds/TestSeedPack`
+- Express: `Backend/src`, unit tests in `Backend/test`
 - React/Vite: `Frontend/src`
-- Express: `Backend/src`
-- Backend unit tests: `Backend/test`
-- Data-access handoff: `docs/WEB-APPLICATION-DATA-ACCESS.md`
+- API scenario: `Backend/test/FNMS_API_Tests.http`
+- Data-access contract: `docs/WEB-APPLICATION-DATA-ACCESS.md`
 
-The historical nested folders `Frontend/Frontend` and `Frontend/Backend` contain source fragments that have been consolidated into the active trees. After applying and verifying this delivery, they can be backed up and removed with `Tools/Cleanup-LegacyWebAppFolders.ps1`.
+The nested folders `Frontend/Frontend`, `Frontend/Backend`, `Frontend/tests` and the root `tests/unit` are legacy copies. They are not built or run; the active trees above are the source of truth.
 
 ## Implemented application areas
 
-| Area | Frontend | Backend | Access |
-|---|---|---|---|
-| Dashboard | Summary cards, quick links and API/data status | `GET /api/dashboard/summary` | Signed-in staff |
-| Foreign Nationals | Search, filters, pagination, create and edit | `/api/foreigners` | Signed-in staff |
-| Travel Documents | Search, pagination, create and edit | `/api/travel-documents` | Signed-in staff |
-| Travel Records | Search, pagination, create and edit | `/api/travel-records` | Signed-in staff |
-| Visas & Permits | Search, pagination, create and edit, permit-type choices | `/api/visas-permits`, `/api/permit-types` | Signed-in staff |
-| Restrictions | Search, pagination, create and edit | `/api/restrictions` | Signed-in staff |
-| Residency | Search, pagination, create and edit using a composite key | `/api/residency` | Signed-in staff |
-| System Users | Search, role filter, add, edit and password reset | `/api/system-users` | Admin |
-| SQL Query Logs | Search, Staff ID/date filters and pagination | `GET /api/query-logs` | Admin |
+| Area | Frontend | Backend | Read | Write |
+|---|---|---|---|---|
+| Dashboard | Summary cards, quick links and API/data status | `GET /api/dashboard/summary` | Signed-in staff | – |
+| Foreign Nationals | Search, filters, pagination, create and edit (still sends `isPresent`, see below) | `/api/foreigners` | Signed-in staff | Registration |
+| Travel history / checkpoint | – (API) | `/api/foreigners/:id/travel-history`, `/checkpoint` | Signed-in staff | – |
+| Citizenship transition | – (API) | `POST /api/foreigners/:id/citizenship` | – | Migration |
+| Travel Documents | Search, pagination, create and edit | `/api/travel-documents` | Signed-in staff | Registration |
+| Travel Records | Search, pagination; create/edit still call the removed `/api/travel-records` writes | `GET /api/travel-records`, `POST /api/border/entry`, `POST /api/border/exit` | Signed-in staff | Border |
+| Visas & Permits | Search, pagination, create and edit, permit-type choices | `/api/visas-permits`, `/api/permit-types` | Signed-in staff | Migration |
+| Restrictions | Search, pagination, create and edit | `/api/restrictions` | Signed-in staff | Migration |
+| Residency | Search, pagination, create and edit using a composite key | `/api/residency` | Signed-in staff | Migration |
+| System Users | Search, role filter, add, edit and password reset | `/api/system-users` | Admin | Admin |
+| SQL Query Logs | Search, Staff ID/date filters, pagination | `GET /api/query-logs` | Admin | – |
 
-Record deletion is not exposed by the current API. This is intentional in the current UI because these are administrative/historical records and the database workstream may require audit retention.
+The API (`requireRole`) and the database triggers (T.8) enforce the Write column. The UI does not hide buttons by role yet.
+
+Record deletion is not exposed by the API. This is intentional: these are administrative and historical records kept for audit. Administrators can use the database procedures B.10–B.13 directly.
 
 ## Security and validation controls
 
-- Passwords are hashed with Node.js `scrypt`; plain-text passwords are never returned by the API.
+- Passwords are hashed with Node.js `scrypt`; plain-text passwords and hashes are never returned by the API.
 - Staff sessions use a signed token in an `HttpOnly`, `SameSite=Lax` cookie.
-- System Users and SQL Query Logs require the `Admin` role on the server, not merely in the UI.
-- The last administrator cannot be demoted; an administrator cannot change their own role through the management endpoint.
-- API payloads are allow-listed and validated; date ranges and immutable record identifiers are checked for operational records.
+- Write endpoints require the role group in `Backend/src/config/roles.js`; the database repeats the check through the officer context (`fnms.staff_id`) and raises `FN007`.
+- The last administrator cannot be demoted.
+- API payloads are allow-listed and validated; unknown fields (for example `staffId`, `isPresent`) are rejected with `400`. Date ranges and immutable record identifiers are checked for operational records.
 - SQL statements use bound parameters for user-supplied values. Dynamic identifiers come from fixed application definitions or catalog metadata.
-- Query-audit writes are best-effort and do not hold a business request's database connection while waiting for the audit insert.
+- Query-audit writes (B.8) are best-effort and do not hold a business request's database connection. Sign-in queries are buffered and written under the signed-in staff member without delaying the response.
 
-## Checks performed in this delivery workspace
+## Checks performed for this delivery
 
-- Backend JavaScript syntax check: passed.
-- Frontend JS/JSX syntax parse: passed for all active source modules.
-- Relative Frontend import resolution: passed.
-- Backend unit tests: 15 passed, 0 failed (`npm.cmd --prefix Backend test`).
-- Frontend production build/lint against the final updated sources: not run in this workspace because dependency installation failed. Run both locally after applying the patch.
-- PostgreSQL/API end-to-end tests: pending the database team's confirmed access contract, compatible schema and authorized test data.
+- Fresh database install with `init_database.sql`: summary `19 | 9 | 40 | 7 | 40 | 5000`.
+- Database test pack 00–07: all PASS, no failures.
+- Backend unit tests: 33 passed, 0 failed.
+- API scenario `Backend/test/FNMS_API_Tests.http` against the seeded database: every response as expected, no `500`.
+- The Frontend was not changed in this delivery.
 
 ## Required pre-review local checks
 
@@ -65,8 +70,10 @@ npm.cmd --prefix Backend run dev
 npm.cmd --prefix Frontend run dev
 ```
 
-Verify `GET http://127.0.0.1:3000/api/health` and the Vite application at `http://localhost:5173`. Database-backed screens additionally require the database team's confirmed connection configuration and test data.
+Verify `GET http://127.0.0.1:3000/api/health/ready` and the Vite application at `http://localhost:5173`.
 
-## Explicit integration dependency
+## Open items
 
-The Backend currently consumes the PostgreSQL `pg` pool interface from `Backend/src/config/db.js`. The database team's final contract is not yet known. Do not claim full end-to-end readiness until they provide connection configuration or a documented Node.js/HTTP interface and the service layer has been verified against the actual schema. No SQL changes are part of this Web Application delivery.
+- Automated database-backed integration tests (the `.http` scenario is manual).
+- Frontend follow-ups for the web team: see "Frontend follow-ups" in `README.md` (border endpoints, `isPresent`, status options, role-based buttons, query-log repeats).
+- Windows Server deployment (see `README.md`).

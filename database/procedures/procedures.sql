@@ -278,6 +278,8 @@ DECLARE
     v_Visa_Permit_IDs BIGINT[];
     v_Restriction_IDs BIGINT[];
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Migration Officer', 'Admin');
+
     IF p_Confirm_Permanent_Deletion IS DISTINCT FROM TRUE THEN
         RAISE EXCEPTION 'Permanent deletion requires explicit TRUE confirmation'
             USING ERRCODE = 'FN002';
@@ -442,6 +444,8 @@ CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Travel_Document(
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     PERFORM 1
     FROM ENTITY.Travel_Documents AS ADocument
     WHERE ADocument.Document_ID = p_Document_ID
@@ -472,6 +476,8 @@ CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Visa_Permit(
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     PERFORM 1
     FROM ENTITY.Visas_And_Permits AS AVisaPermit
     WHERE AVisaPermit.Visa_Permit_ID = p_Visa_Permit_ID
@@ -504,6 +510,8 @@ CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Restriction(
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     PERFORM 1
     FROM ENTITY.Restrictions AS ARestriction
     WHERE ARestriction.Restriction_Decision_No = p_Restriction_Decision_No
@@ -534,6 +542,8 @@ CREATE OR REPLACE PROCEDURE API_INTERNAL.Delete_Residency(
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     DELETE FROM ENTITY.Residencies
     WHERE Foreigner_ID = p_Foreigner_ID
       AND Valid_From = p_Valid_From;

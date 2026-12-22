@@ -203,7 +203,10 @@ echo   - No Windows service or permanent PATH modification.
 echo   - HOST=127.0.0.1 restricts connections to this computer.
 echo   - Changing the port in config requires stopping and restarting.
 echo   - If port 5432 is busy, set another PORT in Server.conf.
-echo   - Roles, databases, SQL and permissions are managed in DbGate.
+echo   - Create the FNMS database once with psql (see README-SETUP.md):
+echo       psql -U postgres -c "CREATE DATABASE fnms ENCODING 'UTF8' TEMPLATE template0;"
+echo       psql -U postgres -d fnms -f database\initialization\init_database.sql
+echo   - Set PGCLIENTENCODING=UTF8 before running psql on Windows.
 echo   - Stop PostgreSQL before copying/moving its data directory.
 echo.
 exit /b 0
@@ -297,7 +300,7 @@ if errorlevel 1 (
     exit /b 3
 )
 echo [OK] PostgreSQL endpoint %PG_HOST%:%PG_PORT% is accepting connections.
-echo [INFO] Open DbGate with database=postgres and your configured credentials.
+echo [INFO] Connect with DbGate or psql. First run: install the fnms database (README-SETUP.md).
 exit /b 0
 
 :stop

@@ -280,12 +280,16 @@ try {
         if (Test-Path -LiteralPath $work) {
             Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
         }
+        if ((Test-Path -LiteralPath $stageRoot) -and -not @(Get-ChildItem -LiteralPath $stageRoot -Force)) {
+            Remove-Item -LiteralPath $stageRoot -Force -ErrorAction SilentlyContinue
+        }
     }
 
     Write-Host ''
     Write-Success 'Selected portable tools are ready.'
     Write-Info 'PostgreSQL data is not initialized automatically. Run Server.cmd init once.'
-    Write-Info 'Then run Server.cmd start and connect using DbGate.'
+    Write-Info 'Then run Server.cmd start and install the fnms database with psql (README-SETUP.md).'
+    Write-Info 'Next: Tools\Setup-Project.ps1 restores Backend and Frontend npm dependencies.'
     Write-Info 'No Windows services, PATH changes or project npm dependencies were created.'
 } catch {
     Write-Failure $_.Exception.Message

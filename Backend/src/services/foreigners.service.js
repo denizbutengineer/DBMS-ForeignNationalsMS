@@ -1,5 +1,5 @@
 const { pool } = require('../config/db')
-const { applyStaffContext } = require('../utils/staffContext')
+const { applyStaffContext, withStaffTransaction } = require('../utils/staffContext')
 
 const DEFAULT_SCHEMA_CANDIDATES = ['entity', 'public']
 const COLUMN_MAP = {
@@ -390,7 +390,7 @@ async function updateForeigner(foreignerId, payload) {
 }
 
 async function processCitizenship(foreignerId) {
-  await pool.query('CALL API_INTERNAL.Process_Citizenship_Transition($1, TRUE)', [foreignerId])
+  await withStaffTransaction((client) => client.query('CALL API_INTERNAL.Process_Citizenship_Transition($1, TRUE)', [foreignerId]))
 }
 
 module.exports = {

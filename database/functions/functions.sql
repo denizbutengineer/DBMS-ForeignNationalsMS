@@ -153,3 +153,39 @@ AS $$
           )
     );
 $$;
+
+
+
+-- ===============================
+-- A.8 - ASSERT STAFF ROLE
+-- ===============================
+
+-- Reads the officer set by the API per transaction: set_config('fnms.staff_id', <id>, true)
+CREATE OR REPLACE FUNCTION API_INTERNAL.Assert_Staff_Role(
+    VARIADIC p_Allowed_Roles TEXT[]
+)
+RETURNS VOID
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+    v_Staff_ID BIGINT := NULLIF(current_setting('fnms.staff_id', TRUE), '')::BIGINT;
+    v_Role TEXT;
+BEGIN
+    -- Installation, seed and DBA sessions carry no staff context
+    IF v_Staff_ID IS NULL THEN
+        RETURN;
+    END IF;
+
+    SELECT AStaff.Role
+    INTO v_Role
+    FROM APP_INTERNAL.System_Users AS AStaff
+    WHERE AStaff.Staff_ID = v_Staff_ID;
+
+    IF v_Role IS NULL OR NOT (v_Role = ANY (p_Allowed_Roles)) THEN
+        RAISE EXCEPTION 'Role % is not allowed for this operation (staff %)',
+            COALESCE(v_Role, 'unknown'), v_Staff_ID
+            USING ERRCODE = 'FN007';
+    END IF;
+END;
+$$;

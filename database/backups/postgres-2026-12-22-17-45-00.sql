@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FLiMGgEcHDnwPZqDgBAn0oSBcjRCWmOnf3RkYpMnPReP76WDnyycYHLVU3crGkH
+\restrict mrQjYKJM3t5noJn4CuDqhLVyCPxdEjPnR8JIdbbfDGgv9ZtyxdLFdgr9h9AsTiD
 
 -- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
@@ -47,6 +47,36 @@ CREATE SCHEMA relation;
 
 
 --
+-- Name: assert_staff_role(text[]); Type: FUNCTION; Schema: api_internal; Owner: -
+--
+
+CREATE FUNCTION api_internal.assert_staff_role(VARIADIC p_allowed_roles text[]) RETURNS void
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE
+    v_Staff_ID BIGINT := NULLIF(current_setting('fnms.staff_id', TRUE), '')::BIGINT;
+    v_Role TEXT;
+BEGIN
+    -- Installation, seed and DBA sessions carry no staff context
+    IF v_Staff_ID IS NULL THEN
+        RETURN;
+    END IF;
+
+    SELECT AStaff.Role
+    INTO v_Role
+    FROM APP_INTERNAL.System_Users AS AStaff
+    WHERE AStaff.Staff_ID = v_Staff_ID;
+
+    IF v_Role IS NULL OR NOT (v_Role = ANY (p_Allowed_Roles)) THEN
+        RAISE EXCEPTION 'Role % is not allowed for this operation (staff %)',
+            COALESCE(v_Role, 'unknown'), v_Staff_ID
+            USING ERRCODE = 'FN007';
+    END IF;
+END;
+$$;
+
+
+--
 -- Name: calculate_age(date); Type: FUNCTION; Schema: api_internal; Owner: -
 --
 
@@ -81,6 +111,8 @@ CREATE PROCEDURE api_internal.delete_residency(IN p_foreigner_id bigint, IN p_va
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     DELETE FROM ENTITY.Residencies
     WHERE Foreigner_ID = p_Foreigner_ID
       AND Valid_From = p_Valid_From;
@@ -101,6 +133,8 @@ CREATE PROCEDURE api_internal.delete_restriction(IN p_restriction_decision_no bi
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     PERFORM 1
     FROM ENTITY.Restrictions AS ARestriction
     WHERE ARestriction.Restriction_Decision_No = p_Restriction_Decision_No
@@ -128,6 +162,8 @@ CREATE PROCEDURE api_internal.delete_travel_document(IN p_document_id bigint)
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     PERFORM 1
     FROM ENTITY.Travel_Documents AS ADocument
     WHERE ADocument.Document_ID = p_Document_ID
@@ -156,6 +192,8 @@ CREATE PROCEDURE api_internal.delete_visa_permit(IN p_visa_permit_id bigint)
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Admin');
+
     PERFORM 1
     FROM ENTITY.Visas_And_Permits AS AVisaPermit
     WHERE AVisaPermit.Visa_Permit_ID = p_Visa_Permit_ID
@@ -346,6 +384,8 @@ DECLARE
     v_Visa_Permit_IDs BIGINT[];
     v_Restriction_IDs BIGINT[];
 BEGIN
+    PERFORM API_INTERNAL.Assert_Staff_Role('Migration Officer', 'Admin');
+
     IF p_Confirm_Permanent_Deletion IS DISTINCT FROM TRUE THEN
         RAISE EXCEPTION 'Permanent deletion requires explicit TRUE confirmation'
             USING ERRCODE = 'FN002';
@@ -609,6 +649,23 @@ BEGIN
         Travel_Record_ID, Staff_ID
     )
     VALUES (p_Travel_Record_ID, p_Staff_ID);
+END;
+$$;
+
+
+--
+-- Name: t_check_staff_role(); Type: FUNCTION; Schema: api_internal; Owner: -
+--
+
+CREATE FUNCTION api_internal.t_check_staff_role() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+
+    PERFORM API_INTERNAL.Assert_Staff_Role(VARIADIC TG_ARGV);
+
+    RETURN NULL;
+
 END;
 $$;
 
@@ -1095,6 +1152,35 @@ $$;
 
 
 --
+-- Name: t_validate_date_of_birth(); Type: FUNCTION; Schema: api_internal; Owner: -
+--
+
+CREATE FUNCTION api_internal.t_validate_date_of_birth() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+
+    IF NEW.Date_Of_Birth > CURRENT_DATE THEN
+        RAISE EXCEPTION
+            'Date of birth % cannot be in the future',
+            NEW.Date_Of_Birth
+            USING ERRCODE = 'FN002';
+    END IF;
+
+    IF NEW.Date_Of_Birth < DATE '1900-01-01' THEN
+        RAISE EXCEPTION
+            'Date of birth % is before 1900-01-01',
+            NEW.Date_Of_Birth
+            USING ERRCODE = 'FN002';
+    END IF;
+
+    RETURN NEW;
+
+END;
+$$;
+
+
+--
 -- Name: t_validate_entry_date_restriction(); Type: FUNCTION; Schema: api_internal; Owner: -
 --
 
@@ -1155,6 +1241,61 @@ BEGIN
     END IF;
 
     RETURN NEW;
+
+END;
+$$;
+
+
+--
+-- Name: t_validate_exit_consistency(); Type: FUNCTION; Schema: api_internal; Owner: -
+--
+
+CREATE FUNCTION api_internal.t_validate_exit_consistency() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    v_Travel_Record_ID BIGINT;
+    v_Has_Exit_Fields BOOLEAN;
+    v_Has_Exit_Record BOOLEAN;
+BEGIN
+
+    IF TG_OP = 'DELETE' THEN
+        v_Travel_Record_ID := OLD.Travel_Record_ID;
+    ELSE
+        v_Travel_Record_ID := NEW.Travel_Record_ID;
+    END IF;
+
+    SELECT
+        ATR.Exit_Date_Time IS NOT NULL,
+        EXISTS (
+            SELECT 1
+            FROM RELATION.Records_Exit AS ARX
+            WHERE ARX.Travel_Record_ID = ATR.Travel_Record_ID
+        )
+    INTO v_Has_Exit_Fields, v_Has_Exit_Record
+    FROM ENTITY.Travel_Records AS ATR
+    WHERE ATR.Travel_Record_ID = v_Travel_Record_ID;
+
+    -- Travel record deleted in the same transaction
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    IF v_Has_Exit_Fields AND NOT v_Has_Exit_Record THEN
+        RAISE EXCEPTION
+            'Travel record % has exit information without an official exit',
+            v_Travel_Record_ID
+            USING ERRCODE = 'FN004';
+    END IF;
+
+    IF v_Has_Exit_Record AND NOT v_Has_Exit_Fields THEN
+        RAISE EXCEPTION
+            'Travel record % has an official exit without exit information',
+            v_Travel_Record_ID
+            USING ERRCODE = 'FN004';
+    END IF;
+
+    RETURN NULL;
 
 END;
 $$;
@@ -1834,6 +1975,7 @@ CREATE TABLE app_internal.system_users (
     department character varying(100),
     role character varying(50) NOT NULL,
     password_hash text NOT NULL,
+    CONSTRAINT chk_system_user_role CHECK (((role)::text = ANY ((ARRAY['Admin'::character varying, 'Border Police'::character varying, 'Migration Officer'::character varying, 'Official'::character varying])::text[]))),
     CONSTRAINT chk_system_user_text_not_blank CHECK (((btrim((first_name)::text) <> ''::text) AND (btrim((last_name)::text) <> ''::text) AND (btrim((role)::text) <> ''::text) AND (btrim(password_hash) <> ''::text)))
 );
 
@@ -16054,7 +16196,7 @@ COPY entity.restrictions (restriction_decision_no, restriction_code, reason, imp
 500013	N-82	Entry prohibition due to administrative decision	2023-07-06	2023-10-06
 500014	N-82	Administrative review of legal stay conditions	2026-06-08	2029-04-13
 500015	C-101	Security screening restriction	2023-09-02	2024-05-10
-500016	V-69	Entry prohibition due to administrative decision	2026-07-20	2026-08-12
+500016	V-69	Entry prohibition due to administrative decision	2026-07-20	2026-08-11
 500017	G-34	Entry prohibition due to administrative decision	2026-11-26	2028-08-06
 500018	G-87	Security screening restriction	2019-11-26	2022-04-16
 500019	IN-12	Entry prohibition due to administrative decision	2020-12-24	2022-04-09
@@ -31750,7 +31892,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 98	2023-08-20	2023-10-06	Expired
 99	2026-04-12	2027-04-02	Valid
 101	2026-09-28	2026-12-26	Valid
-102	2026-10-05	2026-12-21	Valid
 103	2026-12-15	2027-03-14	Valid
 104	2026-12-19	2027-08-30	Valid
 105	2025-05-19	2027-01-14	Valid
@@ -31897,7 +32038,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 260	2016-08-12	2023-02-27	Expired
 261	2026-08-10	2027-01-10	Valid
 262	2026-11-09	2027-08-08	Revoked
-263	2026-07-04	2026-12-21	Valid
 264	2026-09-08	2027-01-21	Valid
 265	2025-06-08	2027-02-14	Valid
 267	2019-04-30	2028-12-30	Revoked
@@ -31913,7 +32053,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 278	2022-03-28	2023-09-30	Expired
 279	2024-07-06	2024-07-21	Expired
 280	2015-06-20	2024-12-09	Expired
-281	2026-09-23	2026-12-21	Valid
 282	2026-01-31	2027-01-06	Valid
 283	2026-08-03	2027-07-12	Valid
 284	2017-03-17	2024-03-08	Expired
@@ -32024,7 +32163,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 393	2026-01-07	2026-01-10	Expired
 394	2026-08-05	2027-01-20	Valid
 395	2025-08-09	2026-06-05	Revoked
-396	2026-06-25	2026-12-21	Valid
 397	2026-12-12	2027-04-22	Valid
 398	2023-06-21	2024-04-18	Expired
 399	2025-08-17	2027-05-28	Valid
@@ -32291,7 +32429,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 684	2027-02-12	2027-10-14	Valid
 685	2022-10-20	2023-02-24	Expired
 686	2026-11-17	2027-01-29	Valid
-687	2026-09-23	2026-12-21	Valid
 688	2026-12-14	2027-01-31	Suspended
 689	2020-11-10	2026-01-08	Expired
 690	2026-09-21	2026-12-16	Expired
@@ -32389,7 +32526,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 788	2026-01-09	2027-01-02	Revoked
 789	2026-10-24	2026-12-25	Valid
 790	2025-12-25	2026-12-22	Valid
-791	2026-10-01	2026-12-21	Valid
 792	2026-08-25	2027-01-28	Valid
 793	2025-10-19	2025-12-07	Expired
 794	2026-02-25	2027-01-02	Valid
@@ -32479,7 +32615,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 886	2026-03-13	2026-12-27	Valid
 887	2026-09-27	2026-12-23	Valid
 888	2026-04-17	2027-11-18	Valid
-889	2026-11-23	2026-12-21	Valid
 890	2026-08-10	2027-05-06	Valid
 891	2025-01-14	2025-03-02	Expired
 892	2024-10-27	2024-12-22	Expired
@@ -32525,7 +32660,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 936	2025-06-12	2025-12-13	Expired
 937	2026-12-16	2027-02-13	Valid
 938	2025-01-20	2026-01-03	Expired
-939	2026-09-25	2026-12-21	Valid
 941	2027-02-14	2028-12-31	Cancelled
 942	2023-04-12	2023-04-29	Expired
 943	2025-04-30	2026-04-29	Expired
@@ -32638,7 +32772,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1061	2026-10-30	2027-01-02	Valid
 1062	2026-11-22	2027-01-19	Valid
 1063	2027-02-21	2027-03-22	Valid
-1064	2026-12-03	2026-12-21	Valid
 1066	2023-12-29	2024-01-03	Expired
 1067	2026-01-08	2026-12-28	Valid
 1068	2016-04-14	2022-11-21	Expired
@@ -32733,7 +32866,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1168	2025-03-03	2026-10-24	Revoked
 1169	2027-01-23	2027-02-17	Valid
 1170	2026-02-06	2026-02-06	Expired
-1171	2026-09-25	2026-12-21	Valid
 1172	2026-12-17	2027-12-16	Valid
 1173	2023-10-11	2024-03-11	Expired
 1174	2022-05-09	2025-03-10	Expired
@@ -32800,10 +32932,8 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1243	2022-05-09	2028-05-03	Valid
 1244	2026-10-11	2027-03-28	Valid
 1245	2023-03-23	2024-06-28	Expired
-1247	2026-09-26	2026-12-21	Valid
 1249	2023-10-02	2023-11-01	Expired
 1250	2026-11-16	2027-01-26	Valid
-1251	2026-09-28	2026-12-21	Valid
 1252	2023-07-05	2023-08-06	Expired
 1253	2026-11-25	2027-08-30	Valid
 1254	2026-05-05	2026-05-11	Revoked
@@ -32854,7 +32984,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1301	2026-04-27	2027-07-01	Valid
 1302	2025-10-21	2025-10-23	Expired
 1303	2026-12-11	2027-01-04	Valid
-1304	2026-09-23	2026-12-21	Valid
 1305	2026-11-14	2027-01-06	Valid
 1306	2024-04-22	2025-05-13	Expired
 1307	2024-01-16	2032-11-11	Valid
@@ -33036,7 +33165,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1505	2027-03-15	2027-04-06	Valid
 1506	2026-10-27	2027-05-12	Valid
 1507	2026-10-02	2026-12-30	Valid
-1508	2026-09-25	2026-12-21	Valid
 1509	2025-03-26	2027-02-26	Suspended
 1510	2025-05-02	2025-05-21	Expired
 1511	2025-04-03	2027-02-02	Revoked
@@ -33156,7 +33284,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1640	2026-01-18	2027-01-03	Valid
 1641	2026-04-27	2027-01-20	Valid
 1642	2026-01-05	2027-06-27	Valid
-1643	2026-12-04	2026-12-21	Valid
 1644	2026-11-10	2026-12-23	Valid
 1645	2017-08-31	2025-12-03	Expired
 1646	2026-11-16	2027-01-18	Valid
@@ -33187,13 +33314,11 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1675	2026-03-12	2027-08-08	Valid
 1676	2026-01-17	2027-01-08	Valid
 1677	2027-03-04	2027-04-20	Pending
-1678	2026-10-08	2026-12-21	Valid
 1679	2026-11-08	2027-01-25	Valid
 1681	2026-04-27	2027-09-08	Valid
 1682	2025-07-01	2027-05-29	Valid
 1683	2027-05-25	2027-10-14	Cancelled
 1684	2025-07-29	2025-09-23	Expired
-1685	2026-12-10	2026-12-21	Valid
 1687	2026-10-17	2027-02-23	Valid
 1688	2026-09-30	2026-11-24	Expired
 1689	2026-06-16	2027-01-05	Valid
@@ -33289,7 +33414,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1784	2020-01-16	2028-05-17	Valid
 1785	2026-09-29	2026-12-25	Valid
 1786	2026-09-27	2026-12-22	Suspended
-1787	2025-12-23	2026-12-21	Valid
 1788	2026-09-14	2027-07-21	Valid
 1789	2025-10-24	2026-12-29	Valid
 1790	2026-04-13	2027-01-14	Suspended
@@ -33359,7 +33483,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1862	2026-10-17	2027-01-09	Valid
 1863	2027-02-07	2027-03-03	Valid
 1864	2026-12-18	2027-01-21	Valid
-1865	2024-12-22	2026-12-21	Valid
 1866	2026-02-25	2027-01-20	Valid
 1867	2025-06-21	2027-05-28	Valid
 1868	2027-01-10	2027-02-11	Valid
@@ -33371,7 +33494,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1875	2022-04-25	2024-06-16	Expired
 1876	2022-07-03	2022-12-24	Expired
 1877	2026-11-19	2027-01-10	Valid
-1878	2026-09-27	2026-12-21	Valid
 1879	2026-11-30	2026-12-13	Expired
 1880	2021-12-07	2023-02-12	Revoked
 1881	2025-08-29	2027-05-24	Valid
@@ -33455,7 +33577,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1967	2026-11-22	2026-12-20	Revoked
 1968	2022-09-12	2023-03-07	Expired
 1969	2026-09-24	2027-03-08	Suspended
-1970	2026-12-10	2026-12-21	Valid
 1971	2023-08-22	2026-03-17	Expired
 1972	2026-07-01	2026-12-23	Valid
 1973	2026-07-12	2027-03-08	Valid
@@ -33586,7 +33707,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2114	2026-06-15	2027-01-27	Valid
 2117	2024-07-21	2024-11-23	Expired
 2118	2026-12-03	2026-12-23	Valid
-2119	2026-07-13	2026-12-21	Valid
 2120	2026-11-21	2027-02-13	Valid
 2121	2018-12-20	2028-11-23	Valid
 2122	2023-10-14	2023-10-14	Expired
@@ -33637,7 +33757,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2170	2017-03-10	2027-02-27	Valid
 2171	2026-08-16	2027-02-03	Valid
 2172	2026-12-14	2027-01-09	Revoked
-2173	2026-11-26	2026-12-21	Valid
 2174	2025-05-10	2026-02-03	Expired
 2175	2027-02-23	2027-09-12	Pending
 2176	2026-05-02	2027-07-12	Valid
@@ -33768,7 +33887,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2315	2022-12-19	2024-02-06	Expired
 2316	2022-10-19	2023-03-13	Expired
 2317	2026-11-19	2027-02-14	Revoked
-2318	2026-09-25	2026-12-21	Valid
 2319	2026-05-20	2026-12-29	Valid
 2320	2026-01-18	2027-01-08	Valid
 2321	2026-04-11	2026-06-13	Expired
@@ -33777,13 +33895,11 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2326	2026-07-13	2027-12-20	Valid
 2328	2027-04-14	2027-08-13	Valid
 2329	2025-07-06	2026-09-10	Expired
-2330	2026-01-15	2026-12-21	Valid
 2331	2025-01-14	2025-08-30	Expired
 2332	2026-02-20	2027-02-11	Suspended
 2333	2024-12-24	2025-01-22	Expired
 2334	2026-10-24	2027-01-17	Valid
 2335	2027-02-24	2027-12-23	Valid
-2336	2026-12-08	2026-12-21	Valid
 2337	2026-02-13	2027-02-10	Valid
 2339	2026-12-15	2027-12-10	Valid
 2340	2026-12-09	2026-12-26	Valid
@@ -33967,7 +34083,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2541	2023-06-28	2025-11-24	Expired
 2542	2024-12-09	2025-09-18	Revoked
 2543	2025-01-27	2025-02-15	Expired
-2544	2025-12-27	2026-12-21	Valid
 2545	2022-11-28	2023-09-16	Expired
 2546	2025-04-03	2027-03-08	Valid
 2547	2023-06-24	2024-05-02	Expired
@@ -33991,7 +34106,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2566	2027-04-11	2027-04-13	Pending
 2567	2026-10-08	2026-12-23	Valid
 2568	2026-12-13	2027-05-05	Valid
-2569	2026-11-22	2026-12-21	Valid
 2570	2025-04-28	2027-04-10	Valid
 2571	2017-01-09	2026-12-26	Valid
 2572	2025-08-20	2025-08-24	Expired
@@ -34039,11 +34153,9 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2616	2024-05-14	2026-12-25	Valid
 2617	2026-11-18	2027-04-05	Valid
 2618	2026-04-26	2027-03-26	Revoked
-2619	2026-11-23	2026-12-21	Valid
 2620	2021-06-03	2023-03-13	Revoked
 2621	2026-11-29	2027-01-29	Suspended
 2622	2025-05-02	2033-06-04	Valid
-2623	2026-07-08	2026-12-21	Valid
 2624	2026-06-29	2027-01-24	Valid
 2625	2026-11-11	2027-01-15	Valid
 2626	2024-07-23	2025-07-13	Expired
@@ -34101,7 +34213,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2683	2026-04-08	2026-12-30	Valid
 2684	2026-12-05	2028-01-18	Valid
 2685	2026-10-28	2027-01-24	Valid
-2686	2026-11-23	2026-12-21	Valid
 2687	2023-05-14	2023-09-09	Expired
 2688	2025-09-25	2027-09-06	Valid
 2689	2026-10-29	2026-12-24	Valid
@@ -34112,7 +34223,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2694	2022-09-12	2022-11-27	Expired
 2695	2026-05-06	2027-04-03	Valid
 2696	2026-10-19	2027-03-19	Valid
-2697	2026-11-26	2026-12-21	Valid
 2698	2021-11-18	2025-05-27	Expired
 2699	2022-09-01	2023-04-23	Expired
 2700	2026-11-05	2031-01-25	Valid
@@ -34188,7 +34298,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2777	2026-02-06	2027-01-31	Valid
 2778	2025-11-18	2027-11-03	Revoked
 2779	2026-03-25	2026-12-25	Valid
-2780	2026-09-24	2026-12-21	Valid
 2781	2026-11-02	2027-01-07	Valid
 2782	2025-12-18	2027-07-09	Suspended
 2783	2019-12-24	2028-08-25	Valid
@@ -34238,7 +34347,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2832	2025-04-06	2025-09-23	Revoked
 2833	2024-06-23	2024-09-03	Expired
 2834	2025-11-07	2027-03-18	Valid
-2835	2026-09-24	2026-12-21	Valid
 2836	2022-11-17	2022-11-17	Expired
 2837	2026-03-09	2026-12-31	Valid
 2838	2026-11-03	2027-01-18	Valid
@@ -34367,7 +34475,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2972	2027-01-08	2027-02-07	Pending
 2974	2023-01-28	2023-02-17	Expired
 2976	2022-08-26	2024-05-18	Expired
-2977	2026-11-09	2026-12-21	Valid
 2978	2027-04-28	2027-05-21	Valid
 2979	2026-09-04	2027-01-15	Revoked
 2980	2025-12-01	2026-03-13	Expired
@@ -34593,7 +34700,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3212	2026-10-18	2027-07-16	Valid
 3213	2024-03-17	2024-04-02	Expired
 3214	2024-11-04	2025-05-17	Expired
-3215	2026-11-28	2026-12-21	Valid
 3216	2023-11-12	2024-10-13	Expired
 3217	2027-06-09	2027-08-31	Pending
 3218	2026-09-27	2026-12-20	Revoked
@@ -34621,7 +34727,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3242	2025-02-15	2027-01-10	Valid
 3243	2021-02-10	2025-12-20	Expired
 3244	2023-05-15	2024-04-05	Expired
-3245	2026-07-07	2026-12-21	Valid
 3246	2026-09-29	2026-11-08	Expired
 3247	2024-09-23	2024-10-26	Expired
 3248	2026-10-30	2026-11-30	Expired
@@ -34782,7 +34887,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3422	2024-02-24	2025-01-19	Expired
 3423	2023-08-26	2023-11-10	Expired
 3424	2025-01-28	2026-12-29	Valid
-3425	2026-12-16	2026-12-21	Valid
 3426	2026-12-18	2027-02-06	Valid
 3427	2021-04-03	2023-03-26	Expired
 3428	2025-04-05	2026-04-02	Expired
@@ -34799,7 +34903,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3440	2024-06-18	2031-06-02	Valid
 3441	2026-11-25	2027-02-19	Suspended
 3442	2023-11-03	2027-10-03	Valid
-3443	2026-10-19	2026-12-21	Valid
 3444	2025-09-17	2025-09-28	Expired
 3445	2026-08-22	2026-12-24	Valid
 3446	2024-12-26	2026-12-22	Valid
@@ -34875,7 +34978,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3522	2026-11-01	2026-11-02	Expired
 3524	2027-01-03	2027-01-14	Valid
 3525	2025-04-18	2027-01-13	Valid
-3526	2026-09-23	2026-12-21	Valid
 3527	2026-01-05	2026-12-30	Valid
 3528	2026-11-06	2027-01-30	Valid
 3530	2023-01-01	2023-07-17	Expired
@@ -35119,7 +35221,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3786	2022-09-25	2023-01-03	Expired
 3787	2027-03-24	2027-08-04	Valid
 3788	2024-03-15	2024-07-02	Revoked
-3789	2026-12-01	2026-12-21	Valid
 3791	2025-09-20	2027-04-23	Valid
 3793	2023-09-12	2023-11-10	Expired
 3794	2026-05-20	2026-08-07	Expired
@@ -35325,7 +35426,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4009	2027-06-04	2027-11-25	Valid
 4010	2026-05-13	2027-10-22	Valid
 4012	2026-11-03	2027-05-25	Valid
-4013	2026-11-17	2026-12-21	Valid
 4014	2026-12-15	2027-03-12	Valid
 4015	2026-07-28	2026-10-21	Expired
 4017	2026-06-26	2029-12-19	Valid
@@ -35336,7 +35436,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4022	2027-06-18	2027-08-21	Valid
 4023	2026-11-13	2026-12-30	Valid
 4024	2018-11-15	2024-02-10	Revoked
-4025	2026-09-26	2026-12-21	Valid
 4026	2026-12-19	2027-11-28	Valid
 4027	2025-09-15	2026-08-01	Expired
 4028	2024-11-24	2025-05-13	Expired
@@ -35461,10 +35560,8 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4158	2026-09-28	2027-08-14	Valid
 4159	2026-12-09	2027-01-06	Valid
 4160	2022-11-05	2022-12-18	Expired
-4161	2026-09-26	2026-12-21	Valid
 4162	2023-03-26	2023-07-14	Expired
 4163	2026-09-13	2027-05-25	Valid
-4164	2025-12-31	2026-12-21	Valid
 4165	2023-05-19	2023-11-09	Expired
 4167	2022-03-31	2024-01-29	Expired
 4168	2023-08-28	2025-04-25	Expired
@@ -35581,7 +35678,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4288	2026-12-19	2027-01-02	Valid
 4289	2025-01-09	2026-12-23	Valid
 4290	2026-07-21	2027-04-27	Suspended
-4291	2025-06-07	2026-12-21	Valid
 4292	2021-03-27	2028-10-05	Valid
 4293	2022-10-04	2023-02-27	Expired
 4294	2025-06-23	2025-09-25	Expired
@@ -35698,7 +35794,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4420	2026-12-15	2027-05-16	Valid
 4421	2026-12-02	2026-12-24	Valid
 4422	2026-03-02	2028-01-18	Valid
-4423	2025-12-22	2026-12-21	Valid
 4424	2026-05-29	2027-06-16	Valid
 4425	2026-07-28	2027-03-06	Revoked
 4426	2020-01-25	2028-02-13	Revoked
@@ -35793,7 +35888,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4528	2027-04-07	2028-04-02	Pending
 4529	2025-04-18	2025-07-03	Expired
 4530	2025-03-13	2027-01-13	Revoked
-4531	2026-01-24	2026-12-21	Valid
 4532	2026-06-25	2026-12-21	Revoked
 4533	2024-09-08	2026-04-16	Expired
 4534	2025-09-17	2025-10-03	Expired
@@ -35875,7 +35969,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4615	2023-10-04	2024-09-03	Expired
 4616	2026-07-03	2026-12-25	Valid
 4617	2022-05-10	2023-02-07	Revoked
-4618	2026-10-07	2026-12-21	Valid
 4619	2026-12-20	2026-12-23	Valid
 4620	2025-09-06	2025-09-12	Expired
 4621	2026-04-20	2026-12-22	Valid
@@ -36106,7 +36199,6 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4859	2024-03-03	2024-07-17	Expired
 4860	2026-09-12	2027-03-11	Suspended
 4861	2026-07-17	2026-12-26	Valid
-4862	2026-09-24	2026-12-21	Valid
 4863	2026-02-21	2028-02-14	Valid
 4864	2026-06-16	2027-01-10	Valid
 4865	2026-06-09	2026-12-26	Valid
@@ -36135,6 +36227,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 87	2023-07-03	2023-12-30	Expired
 90	2025-06-13	2025-10-21	Expired
 100	2024-10-26	2025-05-11	Expired
+102	2026-10-05	2026-12-21	Expired
 110	2024-12-08	2025-04-07	Expired
 118	2023-12-14	2024-01-11	Expired
 125	2026-11-22	2026-12-20	Expired
@@ -36149,12 +36242,15 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 232	2025-12-04	2026-02-14	Expired
 244	2025-03-24	2025-11-22	Expired
 255	2025-09-28	2026-03-19	Expired
+263	2026-07-04	2026-12-21	Expired
 266	2024-08-24	2025-10-05	Expired
 273	2026-02-17	2026-10-19	Expired
+281	2026-09-23	2026-12-21	Expired
 290	2023-03-30	2023-08-22	Expired
 304	2024-05-04	2025-12-31	Expired
 334	2024-03-14	2024-04-24	Expired
 342	2023-09-13	2023-09-16	Expired
+396	2026-06-25	2026-12-21	Expired
 409	2024-05-03	2024-07-05	Expired
 417	2024-07-09	2024-09-21	Expired
 434	2024-02-08	2024-04-28	Expired
@@ -36179,12 +36275,14 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 675	2025-08-11	2026-03-13	Expired
 680	2014-12-17	2023-12-01	Expired
 682	2026-01-28	2026-09-29	Expired
+687	2026-09-23	2026-12-21	Expired
 702	2023-08-31	2023-09-15	Expired
 719	2023-06-24	2024-02-17	Expired
 751	2026-11-21	2026-12-20	Expired
 758	2024-01-01	2024-04-05	Expired
 762	2026-09-27	2026-12-20	Expired
 783	2023-12-18	2025-09-02	Expired
+791	2026-10-01	2026-12-21	Expired
 808	2024-10-20	2025-08-23	Expired
 816	2026-03-04	2026-07-11	Expired
 832	2024-08-13	2025-08-31	Expired
@@ -36193,10 +36291,12 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 862	2025-07-25	2026-02-08	Expired
 865	2025-11-11	2026-10-04	Expired
 882	2025-08-18	2025-10-01	Expired
+889	2026-11-23	2026-12-21	Expired
 904	2022-04-19	2023-03-07	Expired
 914	2023-03-11	2023-06-06	Expired
 929	2025-10-14	2026-07-07	Expired
 934	2023-07-24	2023-09-24	Expired
+939	2026-09-25	2026-12-21	Expired
 940	2023-03-13	2023-04-16	Expired
 947	2022-04-25	2023-03-27	Expired
 958	2026-08-17	2026-08-17	Expired
@@ -36209,6 +36309,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1027	2023-11-09	2023-11-29	Expired
 1039	2024-05-30	2025-04-08	Expired
 1050	2021-07-04	2023-06-06	Expired
+1064	2026-12-03	2026-12-21	Expired
 1065	2023-11-07	2024-11-04	Expired
 1084	2023-06-27	2023-09-22	Expired
 1093	2026-11-24	2026-12-20	Expired
@@ -36221,6 +36322,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1157	2022-08-24	2023-02-13	Expired
 1158	2026-07-30	2026-12-03	Expired
 1161	2024-12-20	2025-09-16	Expired
+1171	2026-09-25	2026-12-21	Expired
 1184	2026-09-25	2026-12-20	Expired
 1195	2026-11-23	2026-12-20	Expired
 1205	2026-10-02	2026-12-20	Expired
@@ -36230,9 +36332,12 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1237	2023-03-02	2023-09-23	Expired
 1241	2026-05-28	2026-09-21	Expired
 1246	2026-11-08	2026-11-08	Expired
+1247	2026-09-26	2026-12-21	Expired
 1248	2022-12-25	2023-02-26	Expired
+1251	2026-09-28	2026-12-21	Expired
 1276	2025-02-13	2025-08-12	Expired
 1288	2024-04-13	2024-06-19	Expired
+1304	2026-09-23	2026-12-21	Expired
 1309	2025-11-10	2025-12-27	Expired
 1320	2022-09-13	2023-07-07	Expired
 1323	2022-08-21	2023-09-07	Expired
@@ -36255,6 +36360,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1491	2023-08-16	2023-08-26	Expired
 1493	2024-06-10	2024-08-15	Expired
 1500	2023-07-13	2023-12-08	Expired
+1508	2026-09-25	2026-12-21	Expired
 1519	2023-09-04	2024-07-20	Expired
 1527	2026-06-21	2026-11-04	Expired
 1532	2026-09-22	2026-12-20	Expired
@@ -36270,17 +36376,21 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1612	2026-01-20	2026-01-21	Expired
 1630	2023-08-12	2024-11-08	Expired
 1631	2025-03-13	2025-04-27	Expired
+1643	2026-12-04	2026-12-21	Expired
 1653	2022-03-22	2023-01-30	Expired
 1654	2022-12-30	2023-12-24	Expired
 1659	2022-12-04	2022-12-25	Expired
 1670	2022-06-11	2023-03-14	Expired
+1678	2026-10-08	2026-12-21	Expired
 1680	2022-05-13	2023-04-21	Expired
+1685	2026-12-10	2026-12-21	Expired
 1686	2017-01-23	2026-12-20	Expired
 1692	2025-06-15	2025-12-29	Expired
 1726	2015-02-26	2022-12-09	Expired
 1734	2023-04-08	2023-04-14	Expired
 1759	2026-09-16	2026-10-26	Expired
 1775	2022-08-31	2023-05-13	Expired
+1787	2025-12-23	2026-12-21	Expired
 1804	2024-03-23	2024-04-07	Expired
 1806	2022-06-28	2023-02-22	Expired
 1820	2024-02-05	2024-02-14	Expired
@@ -36289,7 +36399,9 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1834	2024-03-03	2024-04-06	Expired
 1855	2024-05-31	2024-10-11	Expired
 1860	2025-05-20	2025-12-25	Expired
+1865	2024-12-22	2026-12-21	Expired
 1873	2024-10-26	2024-11-07	Expired
+1878	2026-09-27	2026-12-21	Expired
 1888	2025-08-07	2026-05-20	Expired
 1900	2023-02-26	2023-05-26	Expired
 1906	2024-03-20	2024-03-27	Expired
@@ -36298,6 +36410,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 1923	2025-03-23	2025-07-21	Expired
 1935	2025-05-29	2026-01-09	Expired
 1955	2022-12-25	2023-03-21	Expired
+1970	2026-12-10	2026-12-21	Expired
 1982	2023-02-18	2024-03-05	Expired
 2009	2021-11-03	2023-03-17	Expired
 2011	2025-02-20	2026-12-20	Expired
@@ -36316,9 +36429,11 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2109	2025-06-03	2025-09-20	Expired
 2115	2025-04-13	2025-06-17	Expired
 2116	2026-04-23	2026-05-26	Expired
+2119	2026-07-13	2026-12-21	Expired
 2143	2023-12-27	2025-06-21	Expired
 2148	2024-01-09	2024-06-03	Expired
 2150	2025-05-05	2025-07-17	Expired
+2173	2026-11-26	2026-12-21	Expired
 2177	2023-07-20	2024-05-20	Expired
 2191	2020-07-22	2023-05-08	Expired
 2195	2023-07-02	2024-07-28	Expired
@@ -36333,9 +36448,12 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2311	2023-03-13	2023-05-08	Expired
 2312	2025-08-17	2025-09-13	Expired
 2314	2025-08-04	2026-03-28	Expired
+2318	2026-09-25	2026-12-21	Expired
 2324	2026-11-23	2026-12-20	Expired
 2325	2023-11-29	2024-02-28	Expired
 2327	2023-04-27	2023-07-21	Expired
+2330	2026-01-15	2026-12-21	Expired
+2336	2026-12-08	2026-12-21	Expired
 2338	2026-10-25	2026-12-20	Expired
 2347	2025-04-18	2025-05-25	Expired
 2356	2026-08-12	2026-12-20	Expired
@@ -36360,14 +36478,20 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2522	2026-11-27	2026-12-20	Expired
 2524	2025-01-30	2025-04-01	Expired
 2530	2026-07-06	2026-10-30	Expired
+2544	2025-12-27	2026-12-21	Expired
 2561	2022-02-09	2023-01-23	Expired
+2569	2026-11-22	2026-12-21	Expired
 2581	2023-04-05	2023-06-17	Expired
 2607	2024-09-03	2025-01-15	Expired
+2619	2026-11-23	2026-12-21	Expired
+2623	2026-07-08	2026-12-21	Expired
 2646	2022-11-27	2024-04-27	Expired
 2652	2024-06-27	2024-08-05	Expired
 2659	2023-02-01	2023-05-25	Expired
 2660	2026-10-13	2026-12-20	Expired
 2678	2022-11-14	2022-12-08	Expired
+2686	2026-11-23	2026-12-21	Expired
+2697	2026-11-26	2026-12-21	Expired
 2712	2026-07-19	2026-09-03	Expired
 2714	2026-08-15	2026-08-27	Expired
 2718	2024-12-31	2025-01-15	Expired
@@ -36375,11 +36499,13 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2730	2025-06-03	2025-06-20	Expired
 2739	2025-11-30	2026-02-15	Expired
 2772	2026-07-08	2026-09-01	Expired
+2780	2026-09-24	2026-12-21	Expired
 2784	2024-06-24	2024-09-01	Expired
 2796	2025-03-13	2025-04-12	Expired
 2798	2025-06-21	2025-07-14	Expired
 2808	2026-05-13	2026-07-10	Expired
 2818	2026-09-25	2026-12-20	Expired
+2835	2026-09-24	2026-12-21	Expired
 2845	2025-07-30	2025-10-09	Expired
 2860	2023-09-30	2025-07-11	Expired
 2877	2019-08-23	2025-07-30	Expired
@@ -36393,6 +36519,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 2965	2023-06-27	2023-08-03	Expired
 2973	2026-02-06	2026-12-20	Expired
 2975	2025-08-23	2025-11-10	Expired
+2977	2026-11-09	2026-12-21	Expired
 3010	2026-10-13	2026-12-20	Expired
 3027	2024-01-29	2024-04-07	Expired
 3032	2026-05-25	2026-06-05	Expired
@@ -36405,8 +36532,10 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3186	2026-06-22	2026-08-24	Expired
 3203	2023-10-02	2024-08-06	Expired
 3211	2023-06-14	2023-07-21	Expired
+3215	2026-11-28	2026-12-21	Expired
 3219	2022-11-21	2023-01-23	Expired
 3230	2025-09-12	2026-09-03	Expired
+3245	2026-07-07	2026-12-21	Expired
 3268	2024-03-14	2026-02-16	Expired
 3272	2022-08-23	2024-01-06	Expired
 3274	2016-11-21	2026-02-06	Expired
@@ -36426,7 +36555,9 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3405	2026-04-01	2026-09-27	Expired
 3411	2022-05-20	2026-12-12	Expired
 3417	2026-11-21	2026-12-20	Expired
+3425	2026-12-16	2026-12-21	Expired
 3429	2026-06-22	2026-06-24	Expired
+3443	2026-10-19	2026-12-21	Expired
 3449	2025-02-15	2025-07-08	Expired
 3454	2026-02-04	2026-03-22	Expired
 3457	2024-12-21	2026-08-10	Expired
@@ -36434,6 +36565,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3483	2023-10-02	2023-10-16	Expired
 3491	2026-11-27	2026-12-20	Expired
 3523	2025-02-01	2025-09-22	Expired
+3526	2026-09-23	2026-12-21	Expired
 3529	2024-05-12	2024-08-12	Expired
 3538	2023-03-31	2023-09-05	Expired
 3539	2026-09-30	2026-12-20	Expired
@@ -36453,6 +36585,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3744	2026-01-14	2026-12-20	Expired
 3755	2025-04-07	2025-06-19	Expired
 3784	2023-04-01	2023-04-25	Expired
+3789	2026-12-01	2026-12-21	Expired
 3790	2024-08-02	2024-08-27	Expired
 3792	2026-02-03	2026-03-01	Expired
 3802	2023-10-12	2024-07-16	Expired
@@ -36471,7 +36604,9 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 3994	2024-03-03	2024-10-07	Expired
 4003	2025-10-31	2026-03-02	Expired
 4011	2025-03-08	2026-01-04	Expired
+4013	2026-11-17	2026-12-21	Expired
 4016	2026-09-22	2026-12-20	Expired
+4025	2026-09-26	2026-12-21	Expired
 4040	2026-09-22	2026-12-20	Expired
 4051	2026-09-26	2026-12-20	Expired
 4075	2019-01-06	2026-10-01	Expired
@@ -36483,6 +36618,8 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4124	2024-10-21	2025-01-31	Expired
 4127	2024-07-07	2024-07-08	Expired
 4136	2023-11-23	2024-02-01	Expired
+4161	2026-09-26	2026-12-21	Expired
+4164	2025-12-31	2026-12-21	Expired
 4166	2025-01-05	2025-02-26	Expired
 4173	2022-11-26	2022-12-14	Expired
 4177	2025-07-12	2026-10-06	Expired
@@ -36493,6 +36630,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4232	2025-01-24	2026-12-20	Expired
 4258	2023-02-12	2024-07-04	Expired
 4276	2023-05-07	2023-12-03	Expired
+4291	2025-06-07	2026-12-21	Expired
 4297	2023-03-05	2023-08-30	Expired
 4301	2024-05-03	2025-04-07	Expired
 4314	2025-08-14	2025-10-29	Expired
@@ -36508,6 +36646,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4415	2023-05-12	2024-03-01	Expired
 4417	2022-09-07	2023-01-01	Expired
 4419	2018-07-02	2026-12-13	Expired
+4423	2025-12-22	2026-12-21	Expired
 4443	2026-02-17	2026-05-22	Expired
 4450	2026-05-20	2026-07-27	Expired
 4452	2026-09-15	2026-10-20	Expired
@@ -36521,11 +36660,13 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4505	2024-10-05	2025-01-02	Expired
 4517	2024-09-08	2025-06-28	Expired
 4521	2025-11-21	2025-12-09	Expired
+4531	2026-01-24	2026-12-21	Expired
 4540	2024-10-28	2025-04-23	Expired
 4554	2024-06-15	2025-04-29	Expired
 4576	2022-08-04	2023-07-18	Expired
 4602	2025-06-14	2025-07-20	Expired
 4610	2025-10-03	2026-07-19	Expired
+4618	2026-10-07	2026-12-21	Expired
 4627	2013-09-16	2023-06-11	Expired
 4637	2023-05-10	2023-06-15	Expired
 4661	2025-02-01	2025-04-22	Expired
@@ -36539,6 +36680,7 @@ COPY entity.visas_and_permits (visa_permit_id, valid_from, valid_until, permit_s
 4842	2026-02-20	2026-07-01	Expired
 4854	2026-11-21	2026-12-20	Expired
 4855	2025-11-20	2026-02-11	Expired
+4862	2026-09-24	2026-12-21	Expired
 \.
 
 
@@ -94287,10 +94429,59 @@ ALTER TABLE ONLY relation.used_in_travel
 
 
 --
+-- Name: idx_system_query_logs_execution_timestamp; Type: INDEX; Schema: app_internal; Owner: -
+--
+
+CREATE INDEX idx_system_query_logs_execution_timestamp ON app_internal.system_query_logs USING btree (execution_timestamp DESC);
+
+
+--
 -- Name: uq_travel_document_serial_ci; Type: INDEX; Schema: entity; Owner: -
 --
 
 CREATE UNIQUE INDEX uq_travel_document_serial_ci ON entity.travel_documents USING btree (upper((issued_country)::text), upper((serial_number)::text));
+
+
+--
+-- Name: idx_has_travel_document_foreigner_id; Type: INDEX; Schema: relation; Owner: -
+--
+
+CREATE INDEX idx_has_travel_document_foreigner_id ON relation.has_travel_document USING btree (foreigner_id);
+
+
+--
+-- Name: idx_has_travel_record_foreigner_id; Type: INDEX; Schema: relation; Owner: -
+--
+
+CREATE INDEX idx_has_travel_record_foreigner_id ON relation.has_travel_record USING btree (foreigner_id);
+
+
+--
+-- Name: idx_has_visa_or_permit_foreigner_id; Type: INDEX; Schema: relation; Owner: -
+--
+
+CREATE INDEX idx_has_visa_or_permit_foreigner_id ON relation.has_visa_or_permit USING btree (foreigner_id);
+
+
+--
+-- Name: idx_subjected_to_foreigner_id; Type: INDEX; Schema: relation; Owner: -
+--
+
+CREATE INDEX idx_subjected_to_foreigner_id ON relation.subjected_to USING btree (foreigner_id);
+
+
+--
+-- Name: idx_updates_foreigner_id; Type: INDEX; Schema: relation; Owner: -
+--
+
+CREATE INDEX idx_updates_foreigner_id ON relation.updates USING btree (foreigner_id);
+
+
+--
+-- Name: idx_used_in_travel_document_id; Type: INDEX; Schema: relation; Owner: -
+--
+
+CREATE INDEX idx_used_in_travel_document_id ON relation.used_in_travel USING btree (document_id);
 
 
 --
@@ -94305,6 +94496,20 @@ CREATE TRIGGER trg_protect_query_logs BEFORE DELETE OR UPDATE ON app_internal.sy
 --
 
 CREATE TRIGGER trg_protect_query_logs_truncate BEFORE TRUNCATE ON app_internal.system_query_logs FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_protect_query_logs();
+
+
+--
+-- Name: system_users trg_role_system_users; Type: TRIGGER; Schema: app_internal; Owner: -
+--
+
+CREATE TRIGGER trg_role_system_users BEFORE INSERT OR UPDATE ON app_internal.system_users FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Admin');
+
+
+--
+-- Name: travel_records trg_exit_consistency_record; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER trg_exit_consistency_record AFTER INSERT OR UPDATE OF exit_date_time, exit_border_line ON entity.travel_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION api_internal.t_validate_exit_consistency();
 
 
 --
@@ -94333,6 +94538,62 @@ CREATE TRIGGER trg_record_foreigner_extra_update AFTER INSERT OR DELETE OR UPDAT
 --
 
 CREATE TRIGGER trg_record_foreigner_update AFTER INSERT OR UPDATE ON entity.foreigners FOR EACH ROW EXECUTE FUNCTION api_internal.t_record_foreigner_update();
+
+
+--
+-- Name: foreigner_extra_information trg_role_foreigner_extra_information; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_role_foreigner_extra_information BEFORE INSERT OR UPDATE ON entity.foreigner_extra_information FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: foreigners trg_role_foreigners; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_role_foreigners BEFORE INSERT OR UPDATE ON entity.foreigners FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: residencies trg_role_residencies; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_role_residencies BEFORE INSERT OR UPDATE ON entity.residencies FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Migration Officer', 'Admin');
+
+
+--
+-- Name: restrictions trg_role_restrictions; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_role_restrictions BEFORE INSERT OR UPDATE ON entity.restrictions FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Migration Officer', 'Admin');
+
+
+--
+-- Name: travel_documents trg_role_travel_documents; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_role_travel_documents BEFORE INSERT OR UPDATE ON entity.travel_documents FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: travel_records trg_role_travel_records; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_role_travel_records BEFORE INSERT OR UPDATE ON entity.travel_records FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: visas_and_permits trg_role_visas_and_permits; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_role_visas_and_permits BEFORE INSERT OR UPDATE ON entity.visas_and_permits FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Migration Officer', 'Admin');
+
+
+--
+-- Name: foreigners trg_validate_date_of_birth; Type: TRIGGER; Schema: entity; Owner: -
+--
+
+CREATE TRIGGER trg_validate_date_of_birth BEFORE INSERT OR UPDATE OF date_of_birth ON entity.foreigners FOR EACH ROW EXECUTE FUNCTION api_internal.t_validate_date_of_birth();
 
 
 --
@@ -94385,6 +94646,13 @@ CREATE TRIGGER trg_cleanup_visa_permit AFTER DELETE ON relation.has_visa_or_perm
 
 
 --
+-- Name: records_exit trg_exit_consistency_official; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER trg_exit_consistency_official AFTER INSERT OR DELETE ON relation.records_exit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION api_internal.t_validate_exit_consistency();
+
+
+--
 -- Name: has_travel_document trg_protect_document_relationships; Type: TRIGGER; Schema: relation; Owner: -
 --
 
@@ -94403,6 +94671,62 @@ CREATE TRIGGER trg_protect_official_entry BEFORE DELETE ON relation.records_entr
 --
 
 CREATE TRIGGER trg_protect_travel_record_relationships BEFORE DELETE OR UPDATE ON relation.has_travel_record FOR EACH ROW EXECUTE FUNCTION api_internal.t_protect_travel_record_relationships();
+
+
+--
+-- Name: categorized trg_role_categorized; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_categorized BEFORE INSERT OR UPDATE ON relation.categorized FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Migration Officer', 'Admin');
+
+
+--
+-- Name: has_travel_document trg_role_has_travel_document; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_has_travel_document BEFORE INSERT OR UPDATE ON relation.has_travel_document FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: has_travel_record trg_role_has_travel_record; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_has_travel_record BEFORE INSERT OR UPDATE ON relation.has_travel_record FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: has_visa_or_permit trg_role_has_visa_or_permit; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_has_visa_or_permit BEFORE INSERT OR UPDATE ON relation.has_visa_or_permit FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Migration Officer', 'Admin');
+
+
+--
+-- Name: records_entry trg_role_records_entry; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_records_entry BEFORE INSERT OR UPDATE ON relation.records_entry FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: records_exit trg_role_records_exit; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_records_exit BEFORE INSERT OR UPDATE ON relation.records_exit FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Border Police', 'Migration Officer', 'Admin');
+
+
+--
+-- Name: subjected_to trg_role_subjected_to; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_subjected_to BEFORE INSERT OR UPDATE ON relation.subjected_to FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Migration Officer', 'Admin');
+
+
+--
+-- Name: used_in_travel trg_role_used_in_travel; Type: TRIGGER; Schema: relation; Owner: -
+--
+
+CREATE TRIGGER trg_role_used_in_travel BEFORE INSERT OR UPDATE ON relation.used_in_travel FOR EACH STATEMENT EXECUTE FUNCTION api_internal.t_check_staff_role('Border Police', 'Migration Officer', 'Admin');
 
 
 --
@@ -94612,5 +94936,5 @@ ALTER TABLE ONLY relation.used_in_travel
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FLiMGgEcHDnwPZqDgBAn0oSBcjRCWmOnf3RkYpMnPReP76WDnyycYHLVU3crGkH
+\unrestrict mrQjYKJM3t5noJn4CuDqhLVyCPxdEjPnR8JIdbbfDGgv9ZtyxdLFdgr9h9AsTiD
 

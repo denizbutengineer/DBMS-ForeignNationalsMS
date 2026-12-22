@@ -931,4 +931,302 @@ FOR EACH STATEMENT
 EXECUTE FUNCTION API_INTERNAL.T_Protect_Query_Logs();
 
 
+
+-- ============================================
+-- T.8 - ROLE AUTHORIZATION
+-- ============================================
+
+-- Allowed roles come from the trigger arguments; one check per statement.
+-- Deletes are checked inside B.7 and B.10-B.13.
+CREATE OR REPLACE FUNCTION API_INTERNAL.T_Check_Staff_Role()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+
+    PERFORM API_INTERNAL.Assert_Staff_Role(VARIADIC TG_ARGV);
+
+    RETURN NULL;
+
+END;
+$$;
+
+
+-- REGISTRATION: ALL ROLES
+
+DROP TRIGGER IF EXISTS trg_role_foreigners
+ON ENTITY.Foreigners;
+
+CREATE TRIGGER trg_role_foreigners
+BEFORE INSERT OR UPDATE
+ON ENTITY.Foreigners
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_foreigner_extra_information
+ON ENTITY.Foreigner_Extra_Information;
+
+CREATE TRIGGER trg_role_foreigner_extra_information
+BEFORE INSERT OR UPDATE
+ON ENTITY.Foreigner_Extra_Information
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_travel_documents
+ON ENTITY.Travel_Documents;
+
+CREATE TRIGGER trg_role_travel_documents
+BEFORE INSERT OR UPDATE
+ON ENTITY.Travel_Documents
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_has_travel_document
+ON RELATION.Has_Travel_Document;
+
+CREATE TRIGGER trg_role_has_travel_document
+BEFORE INSERT OR UPDATE
+ON RELATION.Has_Travel_Document
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Official', 'Border Police', 'Migration Officer', 'Admin');
+
+
+-- BORDER OPERATIONS
+
+DROP TRIGGER IF EXISTS trg_role_travel_records
+ON ENTITY.Travel_Records;
+
+CREATE TRIGGER trg_role_travel_records
+BEFORE INSERT OR UPDATE
+ON ENTITY.Travel_Records
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Border Police', 'Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_has_travel_record
+ON RELATION.Has_Travel_Record;
+
+CREATE TRIGGER trg_role_has_travel_record
+BEFORE INSERT OR UPDATE
+ON RELATION.Has_Travel_Record
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Border Police', 'Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_used_in_travel
+ON RELATION.Used_In_Travel;
+
+CREATE TRIGGER trg_role_used_in_travel
+BEFORE INSERT OR UPDATE
+ON RELATION.Used_In_Travel
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Border Police', 'Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_records_entry
+ON RELATION.Records_Entry;
+
+CREATE TRIGGER trg_role_records_entry
+BEFORE INSERT OR UPDATE
+ON RELATION.Records_Entry
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Border Police', 'Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_records_exit
+ON RELATION.Records_Exit;
+
+CREATE TRIGGER trg_role_records_exit
+BEFORE INSERT OR UPDATE
+ON RELATION.Records_Exit
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Border Police', 'Migration Officer', 'Admin');
+
+
+-- PERMITS, RESIDENCY AND RESTRICTIONS
+
+DROP TRIGGER IF EXISTS trg_role_visas_and_permits
+ON ENTITY.Visas_And_Permits;
+
+CREATE TRIGGER trg_role_visas_and_permits
+BEFORE INSERT OR UPDATE
+ON ENTITY.Visas_And_Permits
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_has_visa_or_permit
+ON RELATION.Has_Visa_Or_Permit;
+
+CREATE TRIGGER trg_role_has_visa_or_permit
+BEFORE INSERT OR UPDATE
+ON RELATION.Has_Visa_Or_Permit
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_categorized
+ON RELATION.Categorized;
+
+CREATE TRIGGER trg_role_categorized
+BEFORE INSERT OR UPDATE
+ON RELATION.Categorized
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_residencies
+ON ENTITY.Residencies;
+
+CREATE TRIGGER trg_role_residencies
+BEFORE INSERT OR UPDATE
+ON ENTITY.Residencies
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_restrictions
+ON ENTITY.Restrictions;
+
+CREATE TRIGGER trg_role_restrictions
+BEFORE INSERT OR UPDATE
+ON ENTITY.Restrictions
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Migration Officer', 'Admin');
+
+DROP TRIGGER IF EXISTS trg_role_subjected_to
+ON RELATION.Subjected_To;
+
+CREATE TRIGGER trg_role_subjected_to
+BEFORE INSERT OR UPDATE
+ON RELATION.Subjected_To
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Migration Officer', 'Admin');
+
+
+-- USER MANAGEMENT
+
+DROP TRIGGER IF EXISTS trg_role_system_users
+ON APP_INTERNAL.System_Users;
+
+CREATE TRIGGER trg_role_system_users
+BEFORE INSERT OR UPDATE
+ON APP_INTERNAL.System_Users
+FOR EACH STATEMENT
+EXECUTE FUNCTION API_INTERNAL.T_Check_Staff_Role('Admin');
+
+
+
+-- ============================================
+-- T.9 - EXIT CONSISTENCY
+-- ============================================
+
+-- Exit fields and RELATION.Records_Exit must agree; checked at commit (B.6 writes both)
+CREATE OR REPLACE FUNCTION API_INTERNAL.T_Validate_Exit_Consistency()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_Travel_Record_ID BIGINT;
+    v_Has_Exit_Fields BOOLEAN;
+    v_Has_Exit_Record BOOLEAN;
+BEGIN
+
+    IF TG_OP = 'DELETE' THEN
+        v_Travel_Record_ID := OLD.Travel_Record_ID;
+    ELSE
+        v_Travel_Record_ID := NEW.Travel_Record_ID;
+    END IF;
+
+    SELECT
+        ATR.Exit_Date_Time IS NOT NULL,
+        EXISTS (
+            SELECT 1
+            FROM RELATION.Records_Exit AS ARX
+            WHERE ARX.Travel_Record_ID = ATR.Travel_Record_ID
+        )
+    INTO v_Has_Exit_Fields, v_Has_Exit_Record
+    FROM ENTITY.Travel_Records AS ATR
+    WHERE ATR.Travel_Record_ID = v_Travel_Record_ID;
+
+    -- Travel record deleted in the same transaction
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    IF v_Has_Exit_Fields AND NOT v_Has_Exit_Record THEN
+        RAISE EXCEPTION
+            'Travel record % has exit information without an official exit',
+            v_Travel_Record_ID
+            USING ERRCODE = 'FN004';
+    END IF;
+
+    IF v_Has_Exit_Record AND NOT v_Has_Exit_Fields THEN
+        RAISE EXCEPTION
+            'Travel record % has an official exit without exit information',
+            v_Travel_Record_ID
+            USING ERRCODE = 'FN004';
+    END IF;
+
+    RETURN NULL;
+
+END;
+$$;
+
+
+DROP TRIGGER IF EXISTS trg_exit_consistency_record
+ON ENTITY.Travel_Records;
+
+CREATE CONSTRAINT TRIGGER trg_exit_consistency_record
+AFTER INSERT OR UPDATE OF Exit_Date_Time, Exit_Border_Line
+ON ENTITY.Travel_Records
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION API_INTERNAL.T_Validate_Exit_Consistency();
+
+
+DROP TRIGGER IF EXISTS trg_exit_consistency_official
+ON RELATION.Records_Exit;
+
+CREATE CONSTRAINT TRIGGER trg_exit_consistency_official
+AFTER INSERT OR DELETE
+ON RELATION.Records_Exit
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION API_INTERNAL.T_Validate_Exit_Consistency();
+
+
+
+-- ============================================
+-- T.10 - DATE OF BIRTH
+-- ============================================
+
+CREATE OR REPLACE FUNCTION API_INTERNAL.T_Validate_Date_Of_Birth()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+
+    IF NEW.Date_Of_Birth > CURRENT_DATE THEN
+        RAISE EXCEPTION
+            'Date of birth % cannot be in the future',
+            NEW.Date_Of_Birth
+            USING ERRCODE = 'FN002';
+    END IF;
+
+    IF NEW.Date_Of_Birth < DATE '1900-01-01' THEN
+        RAISE EXCEPTION
+            'Date of birth % is before 1900-01-01',
+            NEW.Date_Of_Birth
+            USING ERRCODE = 'FN002';
+    END IF;
+
+    RETURN NEW;
+
+END;
+$$;
+
+
+DROP TRIGGER IF EXISTS trg_validate_date_of_birth
+ON ENTITY.Foreigners;
+
+CREATE TRIGGER trg_validate_date_of_birth
+BEFORE INSERT OR UPDATE OF Date_Of_Birth
+ON ENTITY.Foreigners
+FOR EACH ROW
+EXECUTE FUNCTION API_INTERNAL.T_Validate_Date_Of_Birth();
+
+
 COMMIT;

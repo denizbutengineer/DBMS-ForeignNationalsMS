@@ -1,5 +1,7 @@
 # DBMS-Project — Windows x64 setup
 
+Order: portable tools → PostgreSQL → FNMS database → npm dependencies → Backend `.env` → run.
+
 
 ## Step 1 — Install portable tools (one-time per machine)
 
@@ -66,9 +68,51 @@ Or temporarily override the port:
 
 The `DATA_DIR` path defaults to `Data\PostgreSQL` (relative to `Server-Side`). If you previously used `Data\postgres` or another directory, set `DATA_DIR` to the **existing directory before running init**; do not initialize a second cluster by accident. `init` does not migrate any data.
 
-Connect with DbGate using the configured host and port, database `postgres`, user `postgres`, and the password chosen at initialization. Create roles, databases and tables through SQL in DbGate.
+Connect with DbGate using the configured host and port, user `postgres`, and the password chosen at initialization.
 
-## Step 3 — Install **existing project** dependencies
+## Step 3 — Install the FNMS database (one-time)
+
+Run from the repository root. `psql` on Windows defaults to the WIN1252 client encoding; the seed contains non-Latin names, so set UTF-8 first:
+
+```powershell
+$env:PGCLIENTENCODING = 'UTF8'
+$psql = ".\DBMS_ToolsPackage\Server-Side\PostgreSQL\bin\psql.exe"
+
+& $psql -U postgres -c "CREATE DATABASE fnms ENCODING 'UTF8' TEMPLATE template0;"
+& $psql -U postgres -d fnms -f database\initialization\init_database.sql
+```
+
+The last lines print an installation summary. Expected: `19 | 9 | 40 | 7 | 40 | 5000` (tables, views, routines, indexes, triggers, foreigners).
+
+Options:
+
+```powershell
+# Reinstall over an existing FNMS database (drops all FNMS schemas first):
+& $psql -U postgres -d fnms -v reset=true -f database\initialization\init_database.sql
+
+# Install without the 5000-person seed:
+& $psql -U postgres -d fnms -v seed=false -f database\initialization\init_database.sql
+```
+
+Sign-in needs a password hash on a staff account. On a **local test database only**, give the first user of each role the password `TestPassword123`:
+
+```powershell
+& $psql -U postgres -d fnms -f database\queries\set_test_passwords.sql
+```
+
+For real accounts, create a hash and set it per user (see `database/queries/README.md`):
+
+```powershell
+$env:FNMS_NEW_PASSWORD = 'AStrongPassword123'
+& .\DBMS_ToolsPackage\Server-Side\NodeJS\node.exe Backend\scripts\hash-password.js
+& $psql -U postgres -d fnms -v staff_id=12 -v hash='scrypt$v1$...' -f database\queries\set_user_password.sql
+```
+
+Optional checks: run the files in `database\seeds\TestSeedPack\` in order (00–07); each one reports `PASS` lines and rolls back its changes.
+
+Daily status expiry (B.9) runs once during installation. Without pg_cron, run `database\queries\expire_statuses.sql` when needed.
+
+## Step 4 — Install project dependencies
 
 Once the developers have created `Backend/` and/or `Frontend/` and committed **both** `package.json` and `package-lock.json`, other developers run:
 
@@ -89,16 +133,27 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Tools\Setup-Project.p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Tools\Setup-Project.ps1" -PackageRoot "D:\PortableDBMSTools"
 ```
 
-If `Backend/` or `Frontend/` does not yet exist, the default setup skips it; if **neither exists**, it tells you to create the project first. An existing project without a `package-lock.json` triggers an error rather than silently generating a lockfile. The initial developer should run `npm install` in that project once and commit the resulting lockfile. `npm ci` can run dependency lifecycle scripts; review dependencies from your own repository before running it.
+An existing project without a `package-lock.json` triggers an error rather than silently generating a lockfile. `npm ci` can run dependency lifecycle scripts; review dependencies from your own repository before running it.
+
+## Step 5 — Configure and run
+
+```powershell
+Copy-Item .\Backend\.env.example .\Backend\.env
+```
+
+In `Backend\.env`, leave `DATABASE_URL` empty and fill `DB_HOST=127.0.0.1`, `DB_PORT=5432`, `DB_NAME=fnms`, `DB_USER=postgres`, `DB_PASSWORD=<your postgres password>`. Generate `SESSION_SECRET` with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64'))"`. Never commit `.env`.
+
+Start the Backend and the Frontend in two terminals as described in `README.md` (Getting started, steps 3–4), then open `http://localhost:5173`. Use a separate browser profile or a private window to sign in as a second user at the same time.
 
 ## Git tracking / safety
 
-- Commit `Tools/`, `README-SETUP.md`, `.gitignore`, application source and **both** package lockfiles.
+- Commit `Tools/`, `README-SETUP.md`, `.gitignore`, `.gitattributes`, application source and **both** package lockfiles.
+- `.gitattributes` keeps `*.cmd` and `*.ps1` in CRLF on checkout; `cmd.exe` can misread labels in a `Server.cmd` with LF line endings.
 - Do **not** commit `DBMS_ToolsPackage/`, database `Data/`, logs, npm caches, `node_modules/`, `.env` files, or local passwords.
-- PostgreSQL data is local to each developer. Share database structure via version-controlled SQL schema/migration files, not a live database cluster directory.
+- PostgreSQL data is local to each developer. Share database changes through the SQL files in `database/`, not a live cluster directory.
 - `-ExecutionPolicy Bypass` applies only to the explicitly launched PowerShell process; inspect scripts before running them.
 - Do not run `init` over existing data; do not copy/move the PostgreSQL data directory while the server is running.
 
 ### Verification status
 
-These files were inspected and packaged on Linux with structural/static checks. **Windows x64 startup, downloads, networking, DB connections and `npm ci` execution still require testing on a Windows machine**. The pinned tools are not silently upgraded when their upstream releases change.
+The database install, test pack, Backend tests and Frontend build were run on Linux (PostgreSQL 16, Node.js 22), including the install with a WIN1252 client encoding. The PowerShell and `cmd` scripts were checked statically only. **Windows x64 downloads, `Server.cmd` and `npm ci` with the portable Node.js still need a run on a Windows machine.** The pinned tools are not silently upgraded when their upstream releases change.

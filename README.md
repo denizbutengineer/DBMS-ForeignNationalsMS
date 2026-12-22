@@ -1,6 +1,6 @@
 # Foreign Nationals Management System (FNMS)
 
-A web-based Foreign Nationals Management System for managing foreign-national records and related travel, visa, permit, restriction, residency, staff, dashboard, and SQL audit information. This repository contains the Web Application work for the project.
+A web-based Foreign Nationals Management System for managing foreign-national records and related travel, visa, permit, restriction, residency, staff, dashboard, and SQL audit information. This repository contains the PostgreSQL database (schemas, constraints, views, functions, procedures, triggers, seed data and tests), the Express API that integrates with it, and the React web client.
 
 ## Technology stack
 
@@ -23,14 +23,14 @@ No Linux server, Nginx, Python, PHP, or additional application framework is part
 - **Dashboard** – summary metrics and recent system activity.
 - **Foreign Nationals** – search, list, view, create, and update foreign-national records.
 - **Travel Documents** – manage travel-document records.
-- **Travel Records** – manage border-entry and border-exit records.
+- **Travel Records** – review border movements; border staff register entries and exits through the border endpoints.
 - **Visas & Permits** – manage visa and permit records and permit types.
 - **Restrictions** – review and maintain restriction records.
 - **Residency** – manage residency periods and address information.
 - **System Users** – administer staff accounts and roles.
 - **SQL Query Logs** – review SQL statements recorded by the application.
 
-The exact operations and authorization rules are defined by the API routes, controllers, and services in `Backend/src/`.
+Authorization follows the role matrix below. It is enforced twice: by the API (`Backend/src/config/roles.js`) and by database triggers (T.8, error `FN007`).
 
 ## Architecture
 
@@ -84,16 +84,17 @@ A Windows Server deployment plan must be tested on the actual hosting environmen
 ```text
 DBMS-ForeignNationalsMS/
 ├── Backend/
-│   ├── scripts/
+│   ├── scripts/                 # hash-password.js (scrypt hash for a new password)
 │   ├── src/
-│   │   ├── config/              # PostgreSQL connection pool
+│   │   ├── config/              # PostgreSQL pool, DATE parser, role groups (roles.js)
 │   │   ├── controllers/         # HTTP controllers
-│   │   ├── middleware/          # Authentication and error handling
+│   │   ├── middleware/          # Authentication, role checks, error handling
 │   │   ├── routes/              # REST API routes
-│   │   ├── services/            # Business and database operations
-│   │   ├── utils/               # Password, session, validation, audit helpers
+│   │   ├── services/            # Database operations (views, procedures, staff context)
+│   │   ├── utils/               # Password, session, validation, audit, DB error mapping
 │   │   ├── app.js
 │   │   └── server.js
+│   ├── test/                    # Backend unit tests (node:test) and FNMS_API_Tests.http
 │   ├── .env.example
 │   ├── package.json
 │   └── package-lock.json
@@ -110,12 +111,19 @@ DBMS-ForeignNationalsMS/
 │   ├── package.json
 │   ├── package-lock.json
 │   └── vite.config.js
-├── database/                    # Database team's SQL/schema files
-├── docs/
-│   └── WEB-APPLICATION-DATA-ACCESS.md
-├── tests/
-│   └── unit/
-├── Tools/                       # Windows portable development scripts
+├── database/
+│   ├── initialization/          # init_database.sql – one-step install (schemas → seed → triggers)
+│   ├── schemas/                 # ENTITY, RELATION, APP_INTERNAL, API_INTERNAL, constraints, indexes
+│   ├── views/                   # C.0–C.9
+│   ├── functions/               # A.1–A.8
+│   ├── procedures/              # B.4–B.13
+│   ├── triggers_cascades/       # T.0–T.10, D.0–D.5
+│   ├── seeds/                   # 5000-foreigner seed and TestSeedPack (00–07)
+│   ├── queries/                 # Admin/report scripts (passwords, users, reports, audit)
+│   └── backups/                 # Plain SQL backup of a seeded database
+├── docs/                        # Data-access contract and code review notes
+├── tests/                       # Placeholders (unit/ holds legacy copies, not run)
+├── Tools/                       # Windows portable tools (PostgreSQL, Node.js, VS Code, DbGate)
 ├── README.md
 └── README-SETUP.md
 ```
@@ -132,7 +140,7 @@ Create the local environment file:
 Copy-Item .\Backend\.env.example .\Backend\.env
 ```
 
-Edit `Backend/.env`. Use the database connection details supplied by the database team. Example using a PostgreSQL connection URL:
+Edit `Backend/.env`. Install the database first (see [`README-SETUP.md`](README-SETUP.md), step 3). Example using a PostgreSQL connection URL:
 
 ```env
 PORT=3000
@@ -158,7 +166,7 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64'))"
 
 Keep `Backend/.env` private. Never commit `.env`, database passwords, connection strings, or session secrets. Only `.env.example` belongs in Git.
 
-If the existing database uses the `public` schema for the foreign-national tables, configure the optional `FNMS_ENTITY_SCHEMA=public` setting where supported by the application. Otherwise use the schema agreed with the database team. Do not edit SQL files as part of Web Application setup.
+Leave `FNMS_ENTITY_SCHEMA` empty. The database installs its tables in the `entity` schema and the API finds them automatically; set `entity` or `public` only to force one schema.
 
 ### 2. Install dependencies
 
@@ -204,7 +212,7 @@ Vite is available at `http://localhost:5173`. During development, `/api` request
 - `GET http://localhost:3000/api/health/ready` – checks database readiness.
 - `GET http://localhost:5173/api/health` – checks the Vite proxy to the backend.
 
-The API may start while PostgreSQL is unavailable. Database-backed operations will not work until the connection and expected existing tables are available.
+The API may start while PostgreSQL is unavailable. Database-backed operations will not work until the connection is available and `init_database.sql` has been run.
 
 ## Environment variables
 
@@ -222,75 +230,94 @@ Use `Backend/.env.example` as the authoritative list for the current code. Commo
 | `SESSION_SECRET` | Session signing secret; use a randomly generated value |
 | `SESSION_COOKIE_NAME` | Session cookie name |
 | `SESSION_TTL_SECONDS` | Session lifetime in seconds |
-| `FNMS_ENTITY_SCHEMA` | Optional schema selector, if supported by the deployed code |
+| `FNMS_ENTITY_SCHEMA` | Optional: `entity` or `public`; empty = detect automatically |
 
 Do not copy development secrets to a public repository. Configure production secrets directly on the Windows hosting server.
 
 ## API overview
 
-All API routes are mounted under `/api`. Health and authentication endpoints have public access as implemented; business endpoints require an authenticated session, and administrative endpoints require the appropriate role.
+All API routes are mounted under `/api`. Health and authentication endpoints are public; every other endpoint requires a signed-in staff session. The **Write roles** column uses the groups in the role matrix below.
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/health` | API process health |
-| GET | `/health/ready` | Database readiness |
-| POST | `/auth/login` | Staff sign-in |
-| POST | `/auth/logout` | Clear session |
-| GET | `/auth/me` | Current staff member |
-| GET, POST | `/system-users` | List/create staff accounts (Admin) |
-| PATCH | `/system-users/:staffId` | Update staff details and role (Admin) |
-| PATCH | `/system-users/:staffId/password` | Change staff password (Admin) |
-| GET, POST | `/foreigners` | List/create foreign-national records |
-| GET, PATCH | `/foreigners/:foreignerId` | Read/update a foreign-national record |
-| GET, POST | `/travel-documents` | List/create travel documents |
-| GET, PATCH | `/travel-documents/:documentId` | Read/update a travel document |
-| GET, POST | `/travel-records` | List/create travel records |
-| GET, PATCH | `/travel-records/:travelRecordId` | Read/update a travel record |
-| GET, POST | `/visas-permits` | List/create visa and permit records |
-| GET, PATCH | `/visas-permits/:visaPermitId` | Read/update a visa or permit |
-| GET, POST | `/restrictions` | List/create restrictions |
-| GET, PATCH | `/restrictions/:restrictionDecisionNo` | Read/update a restriction |
-| GET, POST | `/residency` | List/create residency records |
-| GET, PATCH | `/residency/:foreignerId/:validFrom` | Read/update a residency record |
-| GET | `/permit-types` | List permit types |
-| GET | `/dashboard/summary` | Dashboard metrics |
-| GET | `/query-logs` | Search/review SQL query logs (Admin) |
+| Method | Endpoint | Purpose | Write roles |
+|---|---|---|---|
+| GET | `/health`, `/health/ready` | API process health / database readiness | – |
+| POST | `/auth/login`, `/auth/logout` | Staff sign-in / clear session | – |
+| GET | `/auth/me` | Current staff member | – |
+| GET | `/dashboard/summary` | Dashboard metrics (view C.9) | – |
+| GET, POST | `/foreigners` | List / register foreign nationals (with extra information) | Registration |
+| GET, PATCH | `/foreigners/:foreignerId` | Read / update a foreign national | Registration |
+| GET | `/foreigners/:foreignerId/travel-history` | Travel history with documents and officers (view C.2) | – |
+| GET | `/foreigners/:foreignerId/checkpoint` | Border checkpoint summary: can enter / can exit (view C.8) | – |
+| POST | `/foreigners/:foreignerId/citizenship` | Citizenship transition, body `{ "confirm": true }` (B.7, irreversible) | Migration |
+| POST | `/border/entry` | Register a border entry (B.5) | Border |
+| POST | `/border/exit` | Register a border exit (B.6) | Border |
+| GET | `/travel-records`, `/travel-records/:travelRecordId` | Read-only list / detail of travel records | – |
+| GET, POST | `/travel-documents` | List / create travel documents | Registration |
+| GET, PATCH | `/travel-documents/:documentId` | Read / update a travel document | Registration |
+| GET, POST | `/visas-permits` | List / create visas and permits | Migration |
+| GET, PATCH | `/visas-permits/:visaPermitId` | Read / update a visa or permit | Migration |
+| GET, POST | `/restrictions` | List / create restrictions | Migration |
+| GET, PATCH | `/restrictions/:restrictionDecisionNo` | Read / update a restriction | Migration |
+| GET, POST | `/residency` | List / create residency records | Migration |
+| GET, PATCH | `/residency/:foreignerId/:validFrom` | Read / update a residency record | Migration |
+| GET | `/permit-types` | List permit types | – |
+| GET, POST | `/system-users` | List / create staff accounts | Admin (read too) |
+| PATCH | `/system-users/:staffId`, `/system-users/:staffId/password` | Update staff / change password | Admin |
+| GET | `/query-logs` | SQL query log; `window=none\|second\|minute\|hour` groups repeats (`repeatLabel` "×N") | Admin (read) |
 
-Confirm the exact route behavior and parameters in `Backend/src/routes/` before integrating other clients.
+Notes:
+
+- `POST`/`PATCH /travel-records` no longer exist. Border movements are written only through `/border/entry` and `/border/exit`, so the database rules (restriction ban T.4, open-cycle checks T.2, deferred exit checks T.9) always run.
+- `isPresent` is derived from travel records and is read-only; sending it returns `400`.
+- `DATE` columns are returned as `YYYY-MM-DD` text; date-times are ISO 8601 (UTC).
+- Record deletion is intentionally not exposed by the API, to keep operational and audit history. Administrators can still use the database procedures B.10–B.13 directly (see `database/queries/README.md`).
+- Database rule errors are mapped to HTTP statuses: `FN001`→404, `FN002`→400, `FN003`→403, `FN004`→409, `FN005`→422, `FN006`→409, `FN007`→403.
 
 ## Authentication and authorization
 
-- Staff sign-in uses the staff identifier and password fields implemented by the application.
-- Passwords are stored as hashes; password hashes must not be returned to clients.
-- Successful sign-in uses a signed session token in an `HttpOnly` cookie.
-- The cookie is configured by the backend; production HTTPS settings must be tested on the hosted Windows Server.
-- System Users management and SQL Query Logs are administrative functions.
-- The initial administrator account must be provisioned securely by an authorized administrator. Never publish default credentials.
+- Staff sign in with their Staff ID and password. Passwords are stored as scrypt hashes (`scrypt$v1$...`) and are never returned to clients.
+- A successful sign-in sets a signed session token in an `HttpOnly` cookie. One browser profile holds one session: signing in as another user in a second tab replaces the first session.
+- Every write runs in a transaction that sets `fnms.staff_id`; database triggers use it to record the responsible officer (T.6) and to check the role (T.8).
+- Every SQL statement run by the API is written to `APP_INTERNAL.System_Query_Logs` through procedure B.8 (best-effort; it never blocks the request). Sign-in queries are logged under the staff member who signed in; failed sign-ins are not logged.
+- The initial administrator account must be provisioned securely. Never publish default credentials.
+
+### Role matrix
+
+| Group | Roles | Can write |
+|---|---|---|
+| Registration | Official, Border Police, Migration Officer, Admin | Foreign nationals, extra information, travel documents |
+| Border | Border Police, Migration Officer, Admin | Border entry and exit |
+| Migration | Migration Officer, Admin | Visas and permits, residency, restrictions, citizenship transition |
+| Admin | Admin | System users, SQL query logs |
+
+All signed-in roles can read records, the dashboard, travel history and checkpoint summaries.
 
 ## Tests and quality checks
 
-Run the Backend unit tests using Node.js built-in test runner (no test framework dependency is required):
+Backend unit tests (Node.js built-in test runner):
 
 ```powershell
 npm.cmd --prefix Backend test
 ```
 
-Run Frontend lint and production build:
+Frontend lint and production build:
 
 ```powershell
 npm.cmd --prefix Frontend run lint
 npm.cmd --prefix Frontend run build
 ```
 
-The unit tests cover password hashing/session utilities, foreigner input validation, and operational-record validation. They do not replace database integration tests. Full workflow verification requires the actual PostgreSQL database, the database team's confirmed access contract, compatible schema, provisioned test accounts, and test data.
+Database tests: `database/seeds/TestSeedPack/` holds read-only checks (00, 06) and rollback tests (01–05, 07) for constraints, triggers, cascades, the citizenship transition and the delete procedures. They leave no data behind; see its README for the expected PASS counts.
 
-## Database ownership and compatibility
+API scenario: `Backend/test/FNMS_API_Tests.http` walks through every role (Official, Border Police, Migration Officer, Admin) against a seeded database. Open it with the VS Code REST Client extension after running `database/queries/set_test_passwords.sql` on a local test database.
 
-The `database/` directory belongs to the database workstream. The Web Application is intended to consume the existing PostgreSQL schema. Do not modify SQL files, create replacement tables, or rename database objects as part of Frontend/Backend work without explicit agreement from the database team.
+## Database
 
-The final database-access API protocol has not yet been confirmed by the database workstream. The current backend services use the existing `pg` pool interface; the exact integration handoff and information required from the database team are documented in [`docs/WEB-APPLICATION-DATA-ACCESS.md`](docs/WEB-APPLICATION-DATA-ACCESS.md). Do not assume a separate HTTP database API or invent its endpoints before its contract is provided.
+The `database/` folder is the source of truth for the schema. `database/initialization/init_database.sql` installs everything in order (schemas and tables, constraints, views, functions and procedures, seed, indexes, triggers and cascades, status expiry) and prints a summary. Setup steps are in [`README-SETUP.md`](README-SETUP.md).
 
-Before end-to-end verification, confirm the deployed database's schemas, tables, columns, keys, relations, and required fields against the backend services. Use authorized test data and protect personal information.
+The API talks to PostgreSQL directly through the `pg` pool; there is no separate database HTTP service. Reads use the views (C.0–C.9) where possible and writes use procedures (border entry/exit B.5/B.6, citizenship B.7, query audit B.8) or table writes that the triggers check. The full access contract is in [`docs/WEB-APPLICATION-DATA-ACCESS.md`](docs/WEB-APPLICATION-DATA-ACCESS.md).
+
+`database/queries/` contains small admin and report scripts: set a password hash, create or disable a user, list users, foreigner profile, expiring documents and permits, overstay candidates, daily border report, officer activity, status expiry, audit log and a database summary.
 
 ## Windows Server deployment – public access from any device
 
@@ -307,7 +334,7 @@ The intended final deployment is a Windows Server host reachable over the intern
 9. Install and renew a valid TLS certificate for the domain. Redirect HTTP to HTTPS.
 10. Configure Windows Firewall to allow only the required public web traffic. Keep PostgreSQL and the internal Express port inaccessible from the public internet.
 11. Restrict PostgreSQL network access to the application host/private network, use strong credentials and TLS where required, and configure backups and restore testing.
-12. Test login, all CRUD workflows, session cookies, query logging, and the site from an external network and at least one additional device.
+12. Test login, every role's workflows, border entry/exit, session cookies, query logging, and the site from an external network and at least one additional device.
 
 **Current status:** this repository documents the Windows Server deployment target; it does not mean a public server, domain, HTTPS certificate, reverse proxy/static hosting configuration, or remote-access test has already been completed. Do not share a `localhost` URL as the public application address. A developer's personal PC can be used for temporary testing but is not a reliable production host; use an always-on Windows Server hosting service for the final system.
 
@@ -321,8 +348,19 @@ Commit application source, documentation, tests, `Tools/`, and both package lock
 - local archives such as `Frontend.zip`;
 - passwords, private keys, session secrets, or production data.
 
-The Windows portable-tool setup is documented separately in [`README-SETUP.md`](README-SETUP.md). Keep the `database/` workstream unchanged when submitting Web Application updates unless the database team explicitly requests otherwise.
+The Windows portable-tool setup is documented separately in [`README-SETUP.md`](README-SETUP.md). `.gitattributes` makes Windows scripts (`*.cmd`, `*.ps1`) always check out with CRLF.
+
+## Frontend follow-ups (web team)
+
+The API changed under the current React client. Until the web team updates it:
+
+- **Travel Records:** the page still sends `POST`/`PATCH /travel-records`, which now return `404`. Entries and exits must call `POST /border/entry` and `POST /border/exit` (body fields above); travel records are read-only.
+- **Foreign Nationals:** the form sends `isPresent`; the API rejects it with `400`. Drop the field from the request (show it read-only).
+- **Status options:** the Travel Documents form offers `Revoked` and the Visas & Permits form offers `Active`; the database allows `Valid, Expired, Cancelled, Lost` for documents and `Valid, Pending, Suspended, Revoked, Cancelled, Expired` for permits.
+- **Roles:** create/edit buttons are shown to every role; the API answers `403` for roles outside the matrix. `Backend/src/config/roles.js` has the groups to mirror.
+- **Query logs:** the API groups repeats by `window` (default `minute`) and returns `repeatCount` / `repeatLabel`; the page does not show them yet.
+- **Legacy folders:** `Frontend/Frontend`, `Frontend/Backend`, `Frontend/tests` and the root `tests/unit` are old copies that are not built or run.
 
 ## Project status
 
-The repository contains the React frontend, Express API modules, PostgreSQL access layer, authentication/session utilities, validation and audit helpers, and unit tests. The latest Web Application consolidation adds the Dashboard, operational record workspaces and SQL Query Logs to the active source trees. Run the frontend build/lint and backend test suite after applying each update; database-backed end-to-end verification and public availability remain dependent on the database team's confirmed access contract and the Windows Server deployment steps above.
+Database: schema, constraints, views, functions, procedures, triggers, cascades, indexes, seed data and the test pack are complete. Backend: all modules are integrated with the database (staff context, role checks, procedures, query audit, error mapping) and covered by unit tests. Remaining: automated database-backed integration tests, the Frontend follow-ups above and the Windows Server deployment.

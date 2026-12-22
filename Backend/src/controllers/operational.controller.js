@@ -26,10 +26,6 @@ function createResourceController(resourceKey, idParam = 'id', secondaryParam = 
       if (!item) return res.status(404).json({ error: 'NOT_FOUND', message: 'Record not found.' })
       return res.json({ item })
     }),
-    remove: asyncRoute(async (req, res) => {
-      await service.deleteResource(resourceKey, req.params[idParam], secondaryParam ? req.params[secondaryParam] : undefined)
-      return res.status(204).send()
-    }),
   }
 }
 

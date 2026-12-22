@@ -1,0 +1,196 @@
+# FNMS API - manuel test senaryolari
+# VS Code + "REST Client" eklentisi: her istegin ustundeki "Send Request" ile calistir.
+# Sira onemli; testler veriyi degistirir. Tekrar icin veritabanini reset=true ile yeniden kur.
+# Ornek ID'ler temiz kurulum + 5000 kisilik seed icindir.
+#
+# Kullanicilar (sifre: TestPassword123)
+#   1 = Official, 2 = Migration Officer, 12 = Admin, 16 = Border Police
+
+@base = http://127.0.0.1:3000/api
+@password = TestPassword123
+
+
+### 0.1 Saglik kontrolu  -> 200, database: connected
+GET {{base}}/health/ready
+
+
+#####################################################################
+# A) OFFICIAL (Staff 1) - okuma yapabilir, sinir islemi yapamaz
+#####################################################################
+
+### A.1 Giris
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "staffId": "1", "password": "{{password}}" }
+
+### A.2 Dashboard -> 200; foreignNationals 5000, validTravelDocuments 2316, activeRestrictions 603
+GET {{base}}/dashboard/summary
+
+### A.3 Yabanci + ek bilgi -> foreignNationalId TEST-FN-000001, maritalStatus Married, isPresent false, dateOfBirth "1970-03-26" (saat yok)
+GET {{base}}/foreigners/1
+
+### A.4 Ulkede bulunanlar -> pagination.total 480
+GET {{base}}/foreigners?isPresent=true&limit=3
+
+### A.5 Kimlik no ile arama -> 1 kayit, foreignerId 2
+GET {{base}}/foreigners?search=TEST-FN-000002
+
+### A.6 Seyahat gecmisi -> total 5, belge ve giris/cikis memurlari
+GET {{base}}/foreigners/3936/travel-history?limit=5
+
+### A.7 Kontrol noktasi (yasakli kisi) -> canEnter false, entryBlockers [NO_VALID_DOCUMENT, ACTIVE_RESTRICTION]
+GET {{base}}/foreigners/59/checkpoint
+
+### A.8 Kontrol noktasi (iceride) -> canExit true, openTravelRecord.travelRecordId 13
+GET {{base}}/foreigners/5/checkpoint
+
+### A.9 Official sinir girisi yapamaz -> 403 FORBIDDEN
+POST {{base}}/border/entry
+Content-Type: application/json
+
+{ "foreignerId": "1", "documentId": "1", "enteredBorderLine": "Izmir Adnan Menderes" }
+
+### A.10 isPresent yazilamaz -> 400
+PATCH {{base}}/foreigners/1
+Content-Type: application/json
+
+{ "isPresent": true }
+
+### A.11 Eski travel-records yazma endpoint'i kapali -> 404
+POST {{base}}/travel-records
+Content-Type: application/json
+
+{ "foreignerId": "1", "entryDateTime": "2026-12-21T10:00:00Z", "enteredBorderLine": "X" }
+
+
+#####################################################################
+# B) BORDER POLICE (Staff 16) - giris
+#####################################################################
+
+### B.1 Giris
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "staffId": "16", "password": "{{password}}" }
+
+### B.2 Govdede staffId kabul edilmez -> 400 Unsupported fields: staffId
+POST {{base}}/border/entry
+Content-Type: application/json
+
+{ "foreignerId": "1", "documentId": "1", "enteredBorderLine": "ADB", "staffId": "2" }
+
+### B.3 Yasakli yabanci -> 403 ENTRY_RESTRICTED
+POST {{base}}/border/entry
+Content-Type: application/json
+
+{ "foreignerId": "59", "documentId": "67", "enteredBorderLine": "ADB" }
+
+### B.4 Baskasinin belgesi -> 422 INVALID_DOCUMENT
+POST {{base}}/border/entry
+Content-Type: application/json
+
+{ "foreignerId": "1", "documentId": "67", "enteredBorderLine": "ADB" }
+
+### B.5 Olmayan yabanci -> 404 NOT_FOUND
+POST {{base}}/border/entry
+Content-Type: application/json
+
+{ "foreignerId": "99999999", "documentId": "1", "enteredBorderLine": "ADB" }
+
+### B.6 Gecerli giris -> 201; item.travelRecordId'yi C.2 icin not al
+POST {{base}}/border/entry
+Content-Type: application/json
+
+{ "foreignerId": "1", "documentId": "1", "enteredBorderLine": "Izmir Adnan Menderes" }
+
+### B.7 Iceride iken ikinci giris -> 409 STATE_CONFLICT
+POST {{base}}/border/entry
+Content-Type: application/json
+
+{ "foreignerId": "1", "documentId": "1", "enteredBorderLine": "ADB" }
+
+### B.8 Kontrol noktasi -> isCurrentlyPresent true, openTravelRecord dolu
+GET {{base}}/foreigners/1/checkpoint
+
+
+#####################################################################
+# C) MIGRATION OFFICER (Staff 2) - cikis, ek bilgi, vatandaslik
+#####################################################################
+
+### C.1 Giris
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "staffId": "2", "password": "{{password}}" }
+
+### C.2 Cikis -> 200; travelRecordId'yi B.6 sonucundaki ile degistir
+POST {{base}}/border/exit
+Content-Type: application/json
+
+{ "travelRecordId": "9071", "exitBorderLine": "Kapikule" }
+
+### C.3 Ayni kayit icin tekrar cikis -> 409 STATE_CONFLICT
+POST {{base}}/border/exit
+Content-Type: application/json
+
+{ "travelRecordId": "9071", "exitBorderLine": "Kapikule" }
+
+### C.4 Ek bilgi guncelleme -> 200, maritalStatus Divorced (RELATION.Updates'e kayit duser)
+PATCH {{base}}/foreigners/1
+Content-Type: application/json
+
+{ "maritalStatus": "Divorced" }
+
+### C.5 Baskasina ait kimlik no -> 409 DUPLICATE_RECORD, firstName de degismez
+PATCH {{base}}/foreigners/1
+Content-Type: application/json
+
+{ "firstName": "SHOULD_NOT_SAVE", "foreignNationalId": "TEST-FN-000002" }
+
+### C.7 Onaysiz vatandaslik -> 400
+POST {{base}}/foreigners/4997/citizenship
+Content-Type: application/json
+
+{}
+
+### C.8 Vatandasliga gecis -> 200
+POST {{base}}/foreigners/4997/citizenship
+Content-Type: application/json
+
+{ "confirm": true }
+
+### C.9 Ayni kisi tekrar -> 404
+POST {{base}}/foreigners/4997/citizenship
+Content-Type: application/json
+
+{ "confirm": true }
+
+
+#####################################################################
+# D) ADMIN (Staff 12) - audit log
+#####################################################################
+
+### D.1 Giris
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "staffId": "12", "password": "{{password}}" }
+
+### D.2 API kayit silmeyi acmaz (docs karari) -> 404
+DELETE {{base}}/travel-documents/8
+
+### D.7 Audit log (dakikalik gruplanmis) -> tekrarlar repeatLabel "×N" ile
+GET {{base}}/query-logs?limit=20
+
+### D.8 Sadece Border Police'in loglari -> listede CALL API_INTERNAL.Register_Border_Entry satirlari da var
+GET {{base}}/query-logs?staffId=16&limit=10
+
+### D.9 Ham liste (gruplamasiz)
+GET {{base}}/query-logs?window=none&limit=20
+
+### D.10 Gecersiz pencere -> 400
+GET {{base}}/query-logs?window=week
+
+### D.11 Cikis
+POST {{base}}/auth/logout

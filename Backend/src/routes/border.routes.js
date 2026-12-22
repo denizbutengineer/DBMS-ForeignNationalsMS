@@ -1,8 +1,9 @@
 const express = require('express')
 const controller = require('../controllers/border.controller')
 const { requireAuthentication, requireRole } = require('../middleware/auth.middleware')
+const { ROLE_GROUPS } = require('../config/roles')
 
-const BORDER_ROLES = ['Border Police', 'Migration Officer', 'Admin']
+const BORDER_ROLES = ROLE_GROUPS.BORDER
 
 const router = express.Router()
 

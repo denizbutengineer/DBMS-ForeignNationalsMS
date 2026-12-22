@@ -1,4 +1,5 @@
 -- FNMS | UPDATED SYNTHETIC SEED | 19 TABLES
+SET client_encoding = 'UTF8';
 -- Original 5,000 Foreigner records and their relationships are preserved.
 -- Appointments and Offices removed (out of project scope).
 -- ENTITY.Foreigner_Extra_Information: 4,200 optional supplementary records.
@@ -83480,7 +83481,7 @@ INSERT INTO ENTITY.Restrictions (Restriction_Decision_No, Restriction_Code, Reas
     (500013, 'N-82', 'Entry prohibition due to administrative decision', '2023-07-06', '2023-10-06'),
     (500014, 'N-82', 'Administrative review of legal stay conditions', '2026-06-08', '2029-04-13'),
     (500015, 'C-101', 'Security screening restriction', '2023-09-02', '2024-05-10'),
-    (500016, 'V-69', 'Entry prohibition due to administrative decision', '2026-07-20', '2026-08-12'),
+    (500016, 'V-69', 'Entry prohibition due to administrative decision', '2026-07-20', '2026-08-11'),
     (500017, 'G-34', 'Entry prohibition due to administrative decision', '2026-11-26', '2028-08-06'),
     (500018, 'G-87', 'Security screening restriction', '2019-11-26', '2022-04-16'),
     (500019, 'IN-12', 'Entry prohibition due to administrative decision', '2020-12-24', '2022-04-09'),

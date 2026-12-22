@@ -1,4 +1,5 @@
 const { pool } = require('../config/db')
+const { withStaffTransaction } = require('../utils/staffContext')
 
 const SCHEMA_CANDIDATES = ['app_internal', 'utility', 'public']
 const REQUIRED_COLUMNS = [
@@ -152,19 +153,19 @@ async function listSystemUsers({ search = '', role = '', page = 1, limit = 10 })
 
 async function createSystemUser({ firstName, lastName, department, role, passwordHash }) {
   const table = await getSystemUsersTable()
-  const result = await pool.query(
+  const result = await withStaffTransaction((client) => client.query(
     `INSERT INTO ${table.qualifiedName}
       (first_name, last_name, department, role, password_hash)
      VALUES ($1, $2, $3, $4, $5)
      RETURNING staff_id, first_name, last_name, department, role`,
     [firstName, lastName, department || null, role, passwordHash],
-  )
+  ))
   return toPublicUser(result.rows[0])
 }
 
 async function updateSystemUser(staffId, { firstName, lastName, department, role }) {
   const table = await getSystemUsersTable()
-  const result = await pool.query(
+  const result = await withStaffTransaction((client) => client.query(
     `UPDATE ${table.qualifiedName}
         SET first_name = $1,
             last_name = $2,
@@ -173,19 +174,19 @@ async function updateSystemUser(staffId, { firstName, lastName, department, role
       WHERE staff_id = $5
       RETURNING staff_id, first_name, last_name, department, role`,
     [firstName, lastName, department || null, role, staffId],
-  )
+  ))
   return result.rows[0] ? toPublicUser(result.rows[0]) : null
 }
 
 async function updatePassword(staffId, passwordHash) {
   const table = await getSystemUsersTable()
-  const result = await pool.query(
+  const result = await withStaffTransaction((client) => client.query(
     `UPDATE ${table.qualifiedName}
         SET password_hash = $1
       WHERE staff_id = $2
       RETURNING staff_id`,
     [passwordHash, staffId],
-  )
+  ))
   return result.rowCount > 0
 }
 

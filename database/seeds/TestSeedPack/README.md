@@ -28,8 +28,9 @@ Regression tests for the FNMS constraints (`schemas/constraints.sql`), triggers 
 | `04_T2_BORDER_TRIGGERS_ROLLBACK.sql` | Rollback | Entry, duplicate open entry, exit, protected official entry |
 | `05_CASCADE_CITIZENSHIP_ROLLBACK.sql` | Rollback | Direct Foreigner cascade, B.7 confirmation guard and full transition |
 | `06_FINAL_INTEGRITY_READ_ONLY.sql` | Read-only | Eight cross-table consistency checks and row counts |
+| `07_T4_T10_AND_DELETES_ROLLBACK.sql` | Rollback | Entry restriction (T.4), expiration status (T.5), update tracking (T.6), append-only log (T.7), role authorization (T.8), exit consistency (T.9), date of birth (T.10), delete procedures (B.10–B.13), role list (K.20) |
 
-Expected result on a fresh installation: **38 PASS** in files 01–05 and **8 PASS** in file 06.
+Expected result on a fresh installation: **38 PASS** in files 01–05, **8 PASS** in file 06 and **32 PASS** in file 07.
 
 ## Result interpretation
 
@@ -41,5 +42,4 @@ Expected result on a fresh installation: **38 PASS** in files 01–05 and **8 PA
 
 ## Not yet covered
 
-- T.4 entry restriction, T.5 expiration, T.6 update tracking and T.7 append-only log triggers (tested manually).
 - Two-connection concurrency tests for row locking.

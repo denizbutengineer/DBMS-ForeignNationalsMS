@@ -285,24 +285,4 @@ async function listPermitTypes() {
   return []
 }
 
-// B.10-B.13 remove the relation rows together with the entity row.
-const DELETE_PROCEDURES = {
-  documents: 'CALL API_INTERNAL.Delete_Travel_Document($1)',
-  permits: 'CALL API_INTERNAL.Delete_Visa_Permit($1)',
-  restrictions: 'CALL API_INTERNAL.Delete_Restriction($1)',
-  residency: 'CALL API_INTERNAL.Delete_Residency($1, $2)',
-}
-
-async function deleteResource(key, id, secondaryId) {
-  const statement = DELETE_PROCEDURES[key]
-  if (!statement) throw badRequest('This record type cannot be deleted.')
-  if (!/^\d+$/.test(String(id)) || /^0+$/.test(String(id))) throw badRequest('A valid record ID is required.')
-  if (key === 'residency') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(secondaryId))) throw badRequest('Valid From must use YYYY-MM-DD format.')
-    await pool.query(statement, [id, secondaryId])
-    return
-  }
-  await pool.query(statement, [id])
-}
-
-module.exports = { RESOURCE_DEFINITIONS, DELETE_PROCEDURES, getMetadata, safeOptions, listResource, getResource, validatePayload: validateOperationalPayload, createResource, updateResource, deleteResource, listPermitTypes }
+module.exports = { RESOURCE_DEFINITIONS, getMetadata, safeOptions, listResource, getResource, validatePayload: validateOperationalPayload, createResource, updateResource, listPermitTypes }

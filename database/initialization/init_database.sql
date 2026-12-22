@@ -9,6 +9,8 @@
 -- Without reset, run it only on an empty database.
 
 \set ON_ERROR_STOP on
+-- Seed contains non-Latin names; Windows psql defaults to WIN1252
+\encoding UTF8
 \set QUIET on
 SET client_min_messages = warning;
 
@@ -94,22 +96,31 @@ SET client_min_messages = warning;
 
 
 -- ============================================
--- I.5 - TRIGGERS AND CASCADES
+-- I.5 - INDEXES (AFTER SEED)
 -- ============================================
 
-\echo '[I.5] Triggers'
+\echo '[I.5] Indexes'
+\ir ../schemas/indexes.sql
+
+
+
+-- ============================================
+-- I.6 - TRIGGERS AND CASCADES
+-- ============================================
+
+\echo '[I.6] Triggers'
 \ir ../triggers_cascades/triggers.sql
 
-\echo '[I.5] Cascades'
+\echo '[I.6] Cascades'
 \ir ../triggers_cascades/cascades.sql
 
 
 
 -- ============================================
--- I.6 - EXPIRATION
+-- I.7 - EXPIRATION
 -- ============================================
 
-\echo '[I.6] Expiring outdated documents and permits'
+\echo '[I.7] Expiring outdated documents and permits'
 \unset QUIET
 CALL API_INTERNAL.Expire_Outdated_Statuses();
 \set QUIET on
@@ -126,9 +137,9 @@ BEGIN
             '5 0 * * *',
             'CALL API_INTERNAL.Expire_Outdated_Statuses()'
         );
-        RAISE WARNING '[I.6] Nightly expiration scheduled with pg_cron';
+        RAISE WARNING '[I.7] Nightly expiration scheduled with pg_cron';
     ELSE
-        RAISE WARNING '[I.6] pg_cron not installed: call API_INTERNAL.Expire_Outdated_Statuses() daily from the API';
+        RAISE WARNING '[I.7] pg_cron not installed: call API_INTERNAL.Expire_Outdated_Statuses() daily from the API';
     END IF;
 END;
 $$;
@@ -136,10 +147,10 @@ $$;
 
 
 -- ============================================
--- I.7 - SUMMARY
+-- I.8 - SUMMARY
 -- ============================================
 
-\echo '[I.7] Installation summary'
+\echo '[I.8] Installation summary'
 \unset QUIET
 
 SELECT
@@ -150,6 +161,9 @@ SELECT
       WHERE AView.table_schema = 'api_internal') AS Views,
     (SELECT COUNT(*) FROM pg_proc AProc
       WHERE AProc.pronamespace IN ('api_internal'::regnamespace, 'app_internal'::regnamespace)) AS Routines,
+    (SELECT COUNT(*) FROM pg_indexes AIndex
+      WHERE AIndex.schemaname IN ('app_internal', 'entity', 'relation')
+        AND AIndex.indexname LIKE 'idx\_%') AS Indexes,
     (SELECT COUNT(*) FROM pg_trigger ATrigger
       WHERE NOT ATrigger.tgisinternal) AS Triggers,
     (SELECT COUNT(*) FROM ENTITY.Foreigners) AS Foreigners;

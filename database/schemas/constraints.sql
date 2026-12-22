@@ -315,4 +315,19 @@ CHECK (
 );
 
 
+ALTER TABLE APP_INTERNAL.System_Users
+DROP CONSTRAINT IF EXISTS chk_system_user_role;
+
+ALTER TABLE APP_INTERNAL.System_Users
+ADD CONSTRAINT chk_system_user_role
+CHECK (
+    Role IN (
+        'Admin',
+        'Border Police',
+        'Migration Officer',
+        'Official'
+    )
+);
+
+
 COMMIT;

@@ -4,7 +4,8 @@ const {
   readCookie,
 } = require('../utils/session')
 const { findPublicUserById } = require('../services/systemUsers.service')
-const { runWithAuditUser } = require('../utils/auditContext')
+const { runWithAuditUser, runWithPendingAudit, getAuditContext } = require('../utils/auditContext')
+const { flushPendingAudit } = require('../utils/queryAudit')
 
 async function requireAuthentication(req, res, next) {
   try {
@@ -18,7 +19,10 @@ async function requireAuthentication(req, res, next) {
       })
     }
 
-    const user = await findPublicUserById(payload.sub)
+    const { user, context } = await runWithPendingAudit(async () => ({
+      user: await findPublicUserById(payload.sub),
+      context: getAuditContext(),
+    }))
     if (!user) {
       return res.status(401).json({
         error: 'UNAUTHENTICATED',
@@ -27,6 +31,7 @@ async function requireAuthentication(req, res, next) {
     }
 
     req.user = user
+    void flushPendingAudit(context, user.staffId)
     return runWithAuditUser(user.staffId, next)
   } catch (error) {
     return next(error)
