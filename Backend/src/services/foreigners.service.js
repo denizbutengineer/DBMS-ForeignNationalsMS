@@ -1,5 +1,6 @@
 const { pool } = require('../config/db')
 const { applyStaffContext } = require('../utils/staffContext')
+const { normalizeForeignerNames } = require('../utils/nameTransliteration')
 
 const DEFAULT_SCHEMA_CANDIDATES = ['entity', 'public']
 const COLUMN_MAP = {
@@ -379,6 +380,8 @@ async function assertNoExactDuplicate(client, table, values, excludeForeignerId 
 }
 
 async function insertForeigner(payload) {
+  payload = await normalizeForeignerNames(payload)
+
   const table = await getForeignersTable()
   assertSupportedPayload(table, payload)
 
@@ -414,6 +417,8 @@ async function insertForeigner(payload) {
 }
 
 async function updateForeigner(foreignerId, payload) {
+  payload = await normalizeForeignerNames(payload)
+  
   const table = await getForeignersTable()
   assertSupportedPayload(table, payload)
 
