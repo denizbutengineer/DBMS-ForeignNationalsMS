@@ -86,6 +86,23 @@ function validateForeignerPayload(body, { partial = false } = {}) {
   return payload
 }
 
+// Clients may echo the derived isPresent flag back; it is taken out here and checked by the controller.
+function splitPresence(body = {}) {
+  if (!body || typeof body !== 'object' || !Object.prototype.hasOwnProperty.call(body, 'isPresent')) {
+    return { body, isPresent: undefined }
+  }
+  const { isPresent: raw, ...rest } = body
+  let isPresent
+  if (raw === true || raw === 'true') isPresent = true
+  else if (raw === false || raw === 'false') isPresent = false
+  else throw badRequest('isPresent must be true or false.')
+  return { body: rest, isPresent }
+}
+
+function presenceConflict() {
+  return badRequest('Presence follows border records and cannot be changed here. Register a border entry or exit instead.')
+}
+
 function parseListOptions(query = {}) {
   const page = Math.min(100000, Math.max(1, Number.parseInt(query.page, 10) || 1))
   const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 10))
@@ -116,4 +133,6 @@ module.exports = {
   validateForeignerPayload,
   validateCitizenshipPayload,
   parseListOptions,
+  splitPresence,
+  presenceConflict,
 }

@@ -5,6 +5,8 @@ const {
   validateForeignerPayload,
   validateCitizenshipPayload,
   parseListOptions,
+  splitPresence,
+  presenceConflict,
 } = require('../utils/foreignersValidation')
 
 async function list(req, res, next) {
@@ -32,7 +34,10 @@ async function getById(req, res, next) {
 
 async function create(req, res, next) {
   try {
-    const payload = validateForeignerPayload(req.body)
+    const { body, isPresent } = splitPresence(req.body)
+    // A newly registered person has no open border entry, so only false is accepted.
+    if (isPresent === true) throw presenceConflict()
+    const payload = validateForeignerPayload(body)
     const foreigner = await foreignersService.insertForeigner(payload)
     return res.status(201).json({ foreigner })
   } catch (error) {
@@ -43,7 +48,17 @@ async function create(req, res, next) {
 async function update(req, res, next) {
   try {
     const id = parseForeignerId(req.params.foreignerId)
-    const payload = validateForeignerPayload(req.body, { partial: true })
+    const { body, isPresent } = splitPresence(req.body)
+    if (isPresent !== undefined) {
+      // Accepted only when it matches the value derived from travel records.
+      const current = await foreignersService.getForeignerById(id)
+      if (!current) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Foreign national not found.' })
+      }
+      if (current.isPresent !== null && current.isPresent !== isPresent) throw presenceConflict()
+      if (Object.keys(body).length === 0) return res.json({ foreigner: current })
+    }
+    const payload = validateForeignerPayload(body, { partial: true })
     const foreigner = await foreignersService.updateForeigner(id, payload)
     if (!foreigner) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Foreign national not found.' })
