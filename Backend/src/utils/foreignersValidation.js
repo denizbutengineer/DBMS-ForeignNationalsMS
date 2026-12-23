@@ -105,7 +105,7 @@ function validateCitizenshipPayload(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw badRequest('A valid JSON object is required.')
   const unknown = Object.keys(body).filter((key) => key !== 'confirm')
   if (unknown.length) throw badRequest(`Unsupported fields: ${unknown.join(', ')}.`)
-  if (body.confirm !== true) throw badRequest('Citizenship transition permanently deletes records; send { "confirm": true } to continue.')
+  if (body.confirm !== true) throw badRequest('Confirm that the person has acquired the citizenship recognized by the jurisdiction operating this system; send { "confirm": true } to continue.')
   return true
 }
 

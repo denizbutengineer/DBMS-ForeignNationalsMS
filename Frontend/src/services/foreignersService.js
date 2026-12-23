@@ -29,3 +29,10 @@ export function updateForeigner(foreignerId, payload) {
     body: JSON.stringify(payload),
   })
 }
+
+export function processCitizenship(foreignerId) {
+  return apiRequest(`/foreigners/${encodeURIComponent(foreignerId)}/citizenship`, {
+    method: 'POST',
+    body: JSON.stringify({ confirm: true }),
+  })
+}
